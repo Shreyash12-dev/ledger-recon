@@ -1,0 +1,13 @@
+# HDFC statement as the generator writes it: one signed amount column.
+# A statement with separate withdrawal and deposit columns would replace
+# `column: amount` with `debit_credit: { debit: <col>, credit: <col> }`.
+source_type: bank
+source_system: hdfc
+natural_key: [stmt_ref]
+fields:
+  - { target: statement_ref, column: stmt_ref, type: id, required: true }
+  - { target: utr, column: utr, type: id }
+  - { target: currency, constant: INR, type: currency, required: true }
+  - { target: amount_minor, column: amount, type: money, currency_field: currency, required: true }
+  - { target: narration, column: narration, type: string }
+  - { target: value_date, column: value_date, type: date, required: true }

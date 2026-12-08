@@ -1,0 +1,4 @@
+# Minor units per major unit, by ISO 4217 code. A row in a currency not listed
+# here is quarantined rather than parsed at a guessed scale.
+INR: 100
+USD: 100

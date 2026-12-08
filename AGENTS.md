@@ -56,6 +56,8 @@ All three of pytest, ruff and mypy must pass before you say a task is done.
   an id column be inferred as a number.
 - Secrets go in `.env`, which is gitignored. Never put a token in code, a test,
   or a commit.
+- Postgres runs on host port 5433, not 5432, because 5432 is taken by another
+  project on this machine. Never change it back.
 
 ## Do not
 
@@ -67,6 +69,6 @@ All three of pytest, ruff and mypy must pass before you say a task is done.
 
 ## Current phase
 
-Phase 1, the synthetic generator. Scope and exit criteria are in the phase
+Phase 2, the synthetic generator. Scope and exit criteria are in the phase
 plan in `docs/DESIGN.md`. Do not start the next phase until this one's
 tests pass.

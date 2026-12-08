@@ -1,0 +1,16 @@
+# Internal ledger export. Amounts are already signed: money in is positive.
+source_type: ledger
+source_system: internal
+natural_key: [entry_id]
+fields:
+  - { target: external_id, column: entry_id, type: id, required: true }
+  - { target: order_ref, column: order_id, type: id }
+  - { target: gateway_ref, column: payment_ref, type: id }
+  - { target: currency, column: currency, type: currency, required: true }
+  - { target: amount_minor, column: amount, type: money, currency_field: currency, required: true }
+  - { target: booked_rate_bps, column: booked_rate, type: scaled, scale: 10000 }
+  - { target: instrument, column: instrument, type: enum, allowed: [card, upi, netbanking] }
+  - { target: scope, column: scope, type: enum, allowed: [domestic, international] }
+  - { target: event_type, column: event_type, type: enum, allowed: [capture, refund, adjustment], required: true }
+  - { target: occurred_at, column: occurred_at_local, type: timestamp, tz_column: tz, required: true }
+  - { target: occurred_tz, column: tz, type: string, required: true }

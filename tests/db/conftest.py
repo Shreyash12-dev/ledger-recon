@@ -1,0 +1,82 @@
+"""A real Postgres for the ingest tests.
+
+The tests run against a separate database, TEST_DATABASE_URL or DATABASE_URL with
+``_test`` appended, which they create, wipe and migrate. The development database
+is never touched.
+"""
+
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from dotenv import load_dotenv
+from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.exc import OperationalError
+
+from recon.db.models import Base
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="session")
+def migrated_engine() -> Iterator[Engine]:
+    load_dotenv(REPO / ".env")
+    if os.environ.get("TEST_DATABASE_URL"):
+        url = make_url(os.environ["TEST_DATABASE_URL"])
+    elif os.environ.get("DATABASE_URL"):
+        dev = make_url(os.environ["DATABASE_URL"])
+        url = dev.set(database=f"{dev.database}_test")
+    else:
+        pytest.fail("set DATABASE_URL (copy .env.example to .env) to run the database tests")
+    name = url.database or ""
+    if not name.endswith("_test"):
+        pytest.fail(f"refusing to wipe {name!r}: the test database name must end in _test")
+
+    admin = create_engine(
+        url.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": 5},
+    )
+    try:
+        with admin.connect() as connection:
+            exists = connection.scalar(
+                text("select 1 from pg_database where datname = :name"), {"name": name}
+            )
+            if not exists:
+                connection.execute(text(f'create database "{name}"'))
+    except OperationalError as exc:
+        pytest.fail(f"Postgres is not reachable; run `docker compose up -d`. {exc.orig}")
+    finally:
+        admin.dispose()
+
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(text("drop schema public cascade"))
+        connection.execute(text("create schema public"))
+    config = Config(str(REPO / "alembic.ini"))
+    rendered = url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", rendered.replace("%", "%%"))
+    command.upgrade(config, "head")
+    yield engine
+    engine.dispose()
+
+
+def _wipe(engine: Engine) -> None:
+    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    with engine.begin() as connection:
+        connection.execute(text(f"truncate {tables} restart identity cascade"))
+
+
+@pytest.fixture
+def wipe(migrated_engine: Engine) -> Callable[[], None]:
+    """Empty every table, for tests that compare two ingests of the same data."""
+    return lambda: _wipe(migrated_engine)
+
+
+@pytest.fixture
+def db(migrated_engine: Engine) -> Engine:
+    _wipe(migrated_engine)
+    return migrated_engine

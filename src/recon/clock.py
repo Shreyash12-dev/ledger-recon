@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _WEEKEND = frozenset({calendar.SATURDAY, calendar.SUNDAY})
 
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
 # A date, a T or space, and at least hours and minutes. fromisoformat checks the rest.
 _HAS_DATE_AND_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}")
 
@@ -138,3 +140,23 @@ def business_days_after(start: date, n: int, holidays: set[date]) -> date:
         if current.weekday() not in _WEEKEND and current not in holidays:
             remaining -= 1
     return current
+
+
+def parse_date(text: str, fmt: str | None = None) -> date:
+    """Parse a date: ``YYYY-MM-DD`` exactly, or the ``strptime`` format a mapping declares."""
+    if fmt is not None:
+        return datetime.strptime(text, fmt).date()
+    if not _ISO_DATE.fullmatch(text):
+        raise ValueError(f"not a YYYY-MM-DD date: {text!r}")
+    return date.fromisoformat(text)
+
+
+def parse_local(text: str, fmt: str) -> datetime:
+    """Parse a wall-clock time in a declared ``strptime`` format, as a naive datetime.
+
+    Zones are applied by ``to_utc``, so a format that reads an offset is refused.
+    """
+    parsed = datetime.strptime(text, fmt)
+    if parsed.tzinfo is not None:
+        raise ValueError(f"offset in {text!r}: use an ISO-8601 column without a format instead")
+    return parsed

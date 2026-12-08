@@ -1,0 +1,153 @@
+"""The ``recon`` command line: a thin layer over recon.run, with no logic of its own.
+
+``python -m recon.cli`` runs the same thing as the ``recon`` script.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Annotated, NoReturn
+
+import typer
+import yaml
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from sqlalchemy import Engine, make_url
+from sqlalchemy.exc import SQLAlchemyError
+
+from recon.adapters.mapping import MappingError, SourceMapping, load_currencies, load_mapping
+from recon.clock import format_date, parse_date
+from recon.db.session import database_url, make_engine
+from recon.run.ingest import IngestResult, Outcome, ingest_file
+
+# The driver otherwise waits over two minutes for a database that is not running.
+# A connect_timeout in DATABASE_URL takes precedence.
+CONNECT_TIMEOUT_SECONDS = "10"
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+
+@app.callback()
+def recon() -> None:
+    """Three-way ledger reconciliation."""
+    # Without a callback, Typer drops the name of an app's only command, and
+    # `recon ingest DIR` would read "ingest" as the directory.
+
+
+def _fail(message: str) -> NoReturn:
+    typer.echo(f"error: {message}", err=True)
+    raise typer.Exit(1)
+
+
+def _load_sources(config_dir: Path) -> list[tuple[str, SourceMapping]]:
+    path = config_dir / "ingest.yaml"
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or not document:
+        raise MappingError(f"{path}: expected CSV file names mapped to mapping files")
+    return [
+        (str(name), load_mapping(config_dir / str(mapping))) for name, mapping in document.items()
+    ]
+
+
+def _engine() -> Engine:
+    url = make_url(database_url())
+    if "connect_timeout" not in url.query:
+        url = url.update_query_dict({"connect_timeout": CONNECT_TIMEOUT_SECONDS})
+    return make_engine(url.render_as_string(hide_password=False))
+
+
+def _summary(day: date, results: Sequence[tuple[str, IngestResult]]) -> Table:
+    # No side borders, so every column fits an 80-column terminal.
+    table = Table(
+        title=f"Ingest for {format_date(day)}",
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        padding=(0, 1, 0, 0),
+    )
+    table.add_column("File", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    for heading in ("Parsed", "Quarantined", "Inserted", "Updated"):
+        table.add_column(heading, justify="right", no_wrap=True)
+    table.add_column("Repeat", no_wrap=True)
+    for name, result in results:
+        repeat = "yes" if result.outcome is Outcome.DUPLICATE else "no"
+        table.add_row(
+            name,
+            result.outcome.value,
+            # Every row that was not quarantined became exactly one record.
+            str(result.inserted + result.updated),
+            str(result.quarantined),
+            str(result.inserted),
+            str(result.updated),
+            repeat,
+        )
+    return table
+
+
+@app.command()
+def ingest(
+    directory: Annotated[
+        Path,
+        typer.Argument(
+            metavar="DIR", exists=True, file_okay=False, help="Directory holding the day's CSVs."
+        ),
+    ],
+    business_date: Annotated[str, typer.Option("--date", help="Business date, YYYY-MM-DD.")],
+    config_dir: Annotated[
+        Path, typer.Option("--config-dir", help="Where ingest.yaml and the mappings live.")
+    ] = Path("config"),
+) -> None:
+    """Ingest the CSVs in DIR and report what happened to each.
+
+    Exits 1 if any file failed. Quarantined rows and repeated files are not
+    failures.
+    """
+    try:
+        day = parse_date(business_date)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--date") from exc
+
+    # Everything that can be checked is checked before the first file is ingested.
+    try:
+        sources = _load_sources(config_dir)
+        currencies = load_currencies(config_dir / "currencies.yaml")
+        missing = [name for name, _ in sources if not (directory / name).is_file()]
+        if missing:
+            _fail(f"not found in {directory}: {', '.join(missing)}. Nothing was ingested.")
+        engine = _engine()
+    except (OSError, yaml.YAMLError, MappingError, RuntimeError, SQLAlchemyError) as exc:
+        _fail(str(exc))
+
+    results: list[tuple[str, IngestResult]] = []
+    error = None
+    try:
+        for name, mapping in sources:
+            try:
+                result = ingest_file(engine, directory / name, mapping, currencies, day)
+            except (OSError, SQLAlchemyError) as exc:
+                # The driver's message, without SQLAlchemy's SQL and parameter dump.
+                cause = getattr(exc, "orig", None) or exc
+                error = f"{name}: {str(cause).strip()}"
+                break
+            results.append((name, result))
+    finally:
+        engine.dispose()
+
+    if results:
+        Console().print(_summary(day, results))
+    for name, result in results:
+        if result.outcome in (Outcome.FAILED, Outcome.DUPLICATE):
+            typer.echo(result.message)
+        elif result.quarantined:
+            typer.echo(f"{name}: see quarantined_row where file_id = {result.file_id}")
+    if error:
+        _fail(error)
+    if any(result.outcome is Outcome.FAILED for _, result in results):
+        raise typer.Exit(1)
+
+
+if __name__ == "__main__":
+    app()

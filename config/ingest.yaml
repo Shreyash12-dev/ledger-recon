@@ -1,0 +1,5 @@
+# Which file in an ingest directory is parsed by which mapping, in ingest order.
+ledger.csv: mappings/ledger.yaml
+gateway_txn.csv: mappings/gateway_txn.yaml
+gateway_payout.csv: mappings/gateway_payout.yaml
+bank.csv: mappings/bank_hdfc.yaml

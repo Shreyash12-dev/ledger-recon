@@ -1,0 +1,15 @@
+# Razorpay-style payout summary. The report has no currency column.
+source_type: gateway_payout
+source_system: razorpay
+natural_key: [utr]
+fields:
+  - { target: payout_ref, column: utr, type: id, required: true }
+  - { target: currency, constant: INR, type: currency, required: true }
+  - { target: gross_minor, column: gross, type: money, currency_field: currency, required: true }
+  - { target: fee_minor, column: fee, type: money, currency_field: currency, required: true }
+  - { target: tax_minor, column: tax, type: money, currency_field: currency, required: true }
+  - { target: adjustment_minor, column: adjustment, type: money, currency_field: currency, required: true }
+  - { target: net_minor, column: net, type: money, currency_field: currency, required: true }
+  - { target: txn_count, column: txn_count, type: integer }
+  - { target: initiated_at, column: initiated_at, type: timestamp, tz: UTC, required: true }
+  - { target: expected_credit_date, column: expected_credit_date, type: date }

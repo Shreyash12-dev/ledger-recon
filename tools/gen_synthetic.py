@@ -41,9 +41,10 @@ files), ``expected_delta_minor``, ``note`` and a ``detail`` object.
 
 Determinism
 -----------
-One ``random.Random(seed)`` drives every choice. Output order comes from lists
-built in a fixed sequence and from explicit sorts, never from iterating a set
-or a dict, so string hash randomisation cannot change a byte.
+One ``random.Random``, seeded from the date and ``--seed``, drives every choice.
+Output order comes from lists built in a fixed sequence and from explicit sorts,
+never from iterating a set or a dict, so string hash randomisation cannot change
+a byte.
 """
 
 from __future__ import annotations
@@ -549,7 +550,11 @@ class Builder:
         self.difficulty = difficulty
         self.knobs = settings.knobs_for(difficulty)
         self.counts = counts
-        self.rng = random.Random(seed)  # noqa: S311 -- reproducible test data, not cryptography
+        # Seeded by date and seed, so two days never share an id. String seeding is
+        # stable across processes: it does not use Python's randomised hash().
+        stamp = format_date(business_date)
+        self.rng = random.Random(f"{stamp}:{seed}")  # noqa: S311 -- not cryptography
+        self.day_stamp = stamp.replace("-", "")
         self.used_ids: set[str] = set()  # membership only, never iterated
         self.entry_seq = 0
         self.captures: list[Capture] = []
@@ -587,7 +592,7 @@ class Builder:
 
     def new_entry_id(self) -> str:
         self.entry_seq += 1
-        return f"le_{self.entry_seq:07d}"
+        return f"le_{self.day_stamp}_{self.entry_seq:07d}"
 
     def pick_instrument(self) -> str:
         point = self.rng.randrange(sum(weight for _, weight in self.s.instrument_weights))
@@ -798,9 +803,10 @@ class Builder:
 
     def number_bank_lines(self) -> None:
         self.rng.shuffle(self.bank)
-        stamp = format_date(self.credit_date).replace("-", "")
+        # Two business dates can share a credit date, so the ref carries both.
+        credit = format_date(self.credit_date).replace("-", "")
         for seq, line in enumerate(self.bank, start=1):
-            line.stmt_ref = f"{self.s.bank_system}_{stamp}_{seq:05d}"
+            line.stmt_ref = f"{self.s.bank_system}_{credit}_{self.day_stamp}_{seq:05d}"
 
     # -- output
 

@@ -7,13 +7,29 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: recon
+          POSTGRES_PASSWORD: recon
+          POSTGRES_DB: recon
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U recon -d recon"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       HYPOTHESIS_PROFILE: ci
+      DATABASE_URL: postgresql+psycopg://recon:recon@localhost:5433/recon
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.12
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy src
+      - run: uv run mypy src tools
+      - run: uv run alembic upgrade head
       - run: uv run pytest

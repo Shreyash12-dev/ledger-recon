@@ -1,4 +1,7 @@
-"""Alembic environment. The database URL comes from DATABASE_URL (or .env)."""
+"""Alembic environment.
+
+The database URL is ``sqlalchemy.url`` when a caller sets it (the tests do),
+otherwise DATABASE_URL from the environment or .env."""
 
 import os
 from logging.config import fileConfig
@@ -7,6 +10,7 @@ from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
+from recon.db.models import Base
 
 load_dotenv()
 
@@ -14,13 +18,13 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.environ.get("DATABASE_URL")
+database_url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL")
 if not database_url:
     raise RuntimeError("DATABASE_URL is not set; copy .env.example to .env and fill it in")
-config.set_main_option("sqlalchemy.url", database_url)
+# "%" is configparser interpolation syntax, and passwords may contain it.
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
-# No ORM models exist yet (phase 0 creates no domain tables).
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:

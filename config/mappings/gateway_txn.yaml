@@ -1,0 +1,23 @@
+# Razorpay-style settlement report, one row per transaction. gross, fee, tax and
+# net are in settle_currency; `currency` is the currency the customer paid in.
+# Gross and net are signed (refunds and chargebacks negative); fee and tax are
+# deductions, stored positive.
+source_type: gateway_txn
+source_system: razorpay
+natural_key: [payment_id]
+fields:
+  - { target: payment_id, column: payment_id, type: id, required: true }
+  - { target: order_ref, column: order_id, type: id }
+  - { target: currency, column: currency, type: currency, required: true }
+  - { target: settle_currency, column: settle_currency, type: currency, required: true }
+  - { target: gross_minor, column: gross, type: money, currency_field: settle_currency, required: true }
+  - { target: fee_minor, column: fee, type: money, currency_field: settle_currency, required: true }
+  - { target: tax_minor, column: tax, type: money, currency_field: settle_currency, required: true }
+  - { target: net_minor, column: net, type: money, currency_field: settle_currency, required: true }
+  - { target: conv_rate_bps, column: conv_rate, type: scaled, scale: 10000 }
+  - { target: instrument, column: instrument, type: enum, allowed: [card, upi, netbanking] }
+  - { target: scope, column: scope, type: enum, allowed: [domestic, international] }
+  - { target: event_type, column: event_type, type: enum, allowed: [capture, refund, chargeback], required: true }
+  - { target: payout_ref, column: payout_utr, type: id }
+  - { target: captured_at, column: captured_at, type: timestamp, tz: UTC, required: true }
+  - { target: settled_at, column: settled_at, type: timestamp, tz: UTC }

@@ -152,3 +152,30 @@ def _decimal_places(scale: int) -> int:
     if rest != 1:
         raise AmountError(f"scale must be a positive power of ten, got {scale!r}")
     return places
+
+
+def as_outflow(amount_minor: int) -> int:
+    """Sign an amount as money leaving the company, whichever sign the source used.
+
+    The result is never positive: ``as_outflow(500) == as_outflow(-500) == -500``.
+    """
+    return -abs(amount_minor)
+
+
+def from_debit_credit(debit_minor: int | None, credit_minor: int | None) -> int:
+    """Combine a statement's separate withdrawal and deposit columns into one signed amount.
+
+    A credit (money in) is positive, a debit (money out) negative. ``None`` is an
+    empty column; a zero beside a non-zero value counts as empty. Raises
+    ``AmountError`` when both columns are empty, both are non-zero, or either is
+    negative: each of those is a row this module cannot sign without guessing.
+    """
+    if debit_minor is None and credit_minor is None:
+        raise AmountError("neither a debit nor a credit amount")
+    debit = 0 if debit_minor is None else debit_minor
+    credit = 0 if credit_minor is None else credit_minor
+    if debit < 0 or credit < 0:
+        raise AmountError(f"negative debit or credit column: debit {debit}, credit {credit}")
+    if debit and credit:
+        raise AmountError(f"both debit {debit} and credit {credit} are filled")
+    return credit - debit  # at most one of the two is non-zero

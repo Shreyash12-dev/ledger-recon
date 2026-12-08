@@ -37,11 +37,11 @@ file and DESIGN.md disagree, DESIGN.md wins.
 ## Commands
 
 ```
-docker compose up -d        # start Postgres
-uv run pytest               # tests
-uv run ruff check .         # lint
-uv run mypy src             # types
-uv run alembic upgrade head # migrations
+docker compose up -d           # start Postgres
+uv run python -m pytest        # tests
+uv run ruff check .            # lint
+uv run python -m mypy src      # types
+uv run alembic upgrade head    # migrations
 ```
 
 All three of pytest, ruff and mypy must pass before you say a task is done.
@@ -67,5 +67,6 @@ All three of pytest, ruff and mypy must pass before you say a task is done.
 
 ## Current phase
 
-Phase 0. Scope and exit criteria are in the phase plan in `docs/DESIGN.md`.
-Do not start the next phase until this one's tests pass.
+Phase 1, the synthetic generator. Scope and exit criteria are in the phase
+plan in `docs/DESIGN.md`. Do not start the next phase until this one's
+tests pass.

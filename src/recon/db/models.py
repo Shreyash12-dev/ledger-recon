@@ -1,4 +1,4 @@
-"""Tables for ingest, as in the data model section of docs/DESIGN.md.
+"""Tables, as in the data model section of docs/DESIGN.md.
 
 Every amount is a signed ``bigint`` in minor units with an explicit currency.
 There is no float or numeric amount column anywhere.
@@ -160,6 +160,20 @@ class BankLine(CanonicalRecord):
     narration: Mapped[str | None] = mapped_column(Text)
     value_date: Mapped[date] = mapped_column(Date)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RuleSetRecord(Base):
+    """A published rule set version: immutable once stored."""
+
+    __tablename__ = "rule_set"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    version: Mapped[str] = mapped_column(Text, primary_key=True)
+    config_hash: Mapped[str] = mapped_column(CHAR(64))
+    resolved: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 CANONICAL_MODELS: dict[str, type[CanonicalRecord]] = {

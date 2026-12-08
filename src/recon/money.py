@@ -179,3 +179,28 @@ def from_debit_credit(debit_minor: int | None, credit_minor: int | None) -> int:
     if debit and credit:
         raise AmountError(f"both debit {debit} and credit {credit} are filled")
     return credit - debit  # at most one of the two is non-zero
+
+
+def apply_bps_to_unit(amount_minor: int, bps: int, mode: RoundMode, unit_minor: int) -> int:
+    """``apply_bps``, rounded once to a whole multiple of ``unit_minor``.
+
+    With ``unit_minor == 1`` this is ``apply_bps``. ``unit_minor`` must be at
+    least 1 and ``bps`` non-negative. Raises ``AmountError`` otherwise.
+    """
+    if bps < 0:
+        raise AmountError(f"bps must be non-negative, got {bps}")
+    if unit_minor < 1:
+        raise AmountError(f"unit_minor must be at least 1, got {unit_minor}")
+    # One division by (bps denominator * unit), so there is a single rounding.
+    steps = _divide(amount_minor * bps, _BPS_PER_UNIT * unit_minor, RoundMode(mode))
+    return steps * unit_minor
+
+
+def total(*amounts_minor: int) -> int:
+    """The sum of the amounts; 0 for none."""
+    return sum(amounts_minor)
+
+
+def net_of(gross_minor: int, *deductions_minor: int) -> int:
+    """``gross_minor`` less every deduction. A negative deduction adds back."""
+    return gross_minor - total(*deductions_minor)

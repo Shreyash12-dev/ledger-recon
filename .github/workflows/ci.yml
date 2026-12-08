@@ -15,7 +15,7 @@ jobs:
           POSTGRES_PASSWORD: recon
           POSTGRES_DB: recon
         ports:
-          - 5433:5432
+          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U recon -d recon"
           --health-interval 5s
@@ -23,7 +23,7 @@ jobs:
           --health-retries 10
     env:
       HYPOTHESIS_PROFILE: ci
-      DATABASE_URL: postgresql+psycopg://recon:recon@localhost:5433/recon
+      DATABASE_URL: postgresql+psycopg://recon:recon@localhost:5432/recon
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -33,3 +33,7 @@ jobs:
       - run: uv run mypy src tools
       - run: uv run alembic upgrade head
       - run: uv run pytest
+        env:
+          # Typer forces colour when GITHUB_ACTIONS is set, which splits option
+          # names such as --date with escape codes. Tests read plain text.
+          TERM: dumb

@@ -7,13 +7,14 @@ import os
 from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine
 
+# Used when DATABASE_URL is unset. It names no port, so the driver's own default
+# applies (or PGPORT). A machine that needs another port says so in .env.
+DEFAULT_DATABASE_URL = "postgresql+psycopg://recon:recon@localhost/recon"
+
 
 def database_url() -> str:
     load_dotenv()
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError("DATABASE_URL is not set; copy .env.example to .env and fill it in")
-    return url
+    return os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL
 
 
 def make_engine(url: str | None = None) -> Engine:

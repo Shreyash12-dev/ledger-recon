@@ -41,7 +41,7 @@ docker compose up -d           # start Postgres
 uv run python -m pytest        # tests
 uv run ruff check .            # lint
 uv run python -m mypy src      # types
-uv run alembic upgrade head    # migrations
+uv run python -m alembic upgrade head   # migrations
 ```
 
 All three of pytest, ruff and mypy must pass before you say a task is done.
@@ -69,6 +69,5 @@ All three of pytest, ruff and mypy must pass before you say a task is done.
 
 ## Current phase
 
-Phase 2, the synthetic generator. Scope and exit criteria are in the phase
-plan in `docs/DESIGN.md`. Do not start the next phase until this one's
-tests pass.
+Phase 3, the rules engine. Scope and exit criteria are in the phase plan in
+`docs/DESIGN.md`. Do not start the next phase until this one's tests pass.

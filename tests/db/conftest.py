@@ -12,25 +12,22 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
 
 from recon.db.models import Base
+from recon.db.session import database_url
 
 REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(scope="session")
 def migrated_engine() -> Iterator[Engine]:
-    load_dotenv(REPO / ".env")
+    dev = make_url(database_url())  # DATABASE_URL, .env, or the default
     if os.environ.get("TEST_DATABASE_URL"):
         url = make_url(os.environ["TEST_DATABASE_URL"])
-    elif os.environ.get("DATABASE_URL"):
-        dev = make_url(os.environ["DATABASE_URL"])
-        url = dev.set(database=f"{dev.database}_test")
     else:
-        pytest.fail("set DATABASE_URL (copy .env.example to .env) to run the database tests")
+        url = dev.set(database=f"{dev.database}_test")
     name = url.database or ""
     if not name.endswith("_test"):
         pytest.fail(f"refusing to wipe {name!r}: the test database name must end in _test")

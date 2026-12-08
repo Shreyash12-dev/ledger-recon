@@ -39,6 +39,20 @@ that make up the break, all present in the files), ``references`` (related
 records that explain it; a CHARGEBACK's original capture is outside today's
 files), ``expected_delta_minor``, ``note`` and a ``detail`` object.
 
+``pairs`` is the other half of the truth: every ledger row and gateway line
+that describe the same money (leg ``ledger_gateway``), and every payout and the
+bank line that credits it (leg ``payout_bank``). A pair can still disagree:
+its records may also be the subjects of an anomaly. A duplicate ledger row, a
+chargeback with no ledger row, a payout still awaiting credit and an
+unexplained bank line belong to no pair.
+
+``ref_damage`` lists ledger captures whose ``payment_ref`` was written wrong on
+purpose (hard days only): ``kind`` is missing, truncated or case_mangled,
+``subject`` the ledger row, ``counterpart`` its true gateway line, and
+``written_ref`` the text the file carries. These are not anomalies: the pair
+still agrees, it can just no longer be found by identifier (except a
+case-mangled one, which ingest case-folds back).
+
 Determinism
 -----------
 One ``random.Random``, seeded from the date and ``--seed``, drives every choice.
@@ -146,6 +160,7 @@ BANK_COLUMNS = ("stmt_ref", "utr", "amount", "narration", "value_date")
 BPS_SCALE = 10_000  # basis points per unit; rates are written at this scale
 ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
 ID_LENGTH = 14
+DAMAGE_KINDS = ("case_mangled", "missing", "truncated")
 INTERNATIONAL_INSTRUMENT = "card"
 HOURS_PER_DAY = 24
 MINUTES_PER_HOUR = 60
@@ -267,6 +282,7 @@ class Knobs:
     identical_amount_run: int
     split_refunds: bool
     tricky_narration: bool
+    damaged_ref_per_10000: int
 
 
 @dataclass(frozen=True)
@@ -300,6 +316,8 @@ class Settings:
     bank_charge_tax_bps: int
     bank_charge_mode: RoundMode
     unidentified_range: tuple[int, int]
+    damage_weights: tuple[tuple[str, int], ...]
+    truncate_to: int
     knobs: tuple[tuple[Difficulty, Knobs], ...]
 
     def fee_rule(self, instrument: str, scope: str) -> Charge:
@@ -368,9 +386,16 @@ def load_settings(config_dir: Path) -> Settings:
                     identical_amount_run=_int(section, "identical_amount_run", where),
                     split_refunds=_bool(section, "split_refunds", where),
                     tricky_narration=_bool(section, "tricky_narration", where),
+                    damaged_ref_per_10000=_int(section, "damaged_ref_per_10000", where),
                 ),
             )
         )
+
+    damage = _mapping(world.get("reference_damage"), "reference_damage")
+    damage_weights = _mapping(damage.get("kind_weights"), "reference_damage.kind_weights")
+    unknown = sorted(set(damage_weights) - set(DAMAGE_KINDS))
+    if unknown:
+        raise GenerationError(f"reference_damage.kind_weights: unknown kind(s) {unknown}")
 
     calendar_kind = _str(settlement, "lag_calendar", "settlement")
     if calendar_kind not in {"business", "calendar"}:
@@ -416,6 +441,14 @@ def load_settings(config_dir: Path) -> Settings:
         bank_charge_tax_bps=_int(bank, "charge_tax_bps", "bank"),
         bank_charge_mode=_mode(_str(bank, "charge_rounding", "bank"), "bank.charge_rounding"),
         unidentified_range=_range(bank, "unidentified_minor", "bank"),
+        # Sorted by name, so the weighted pick never depends on YAML key order.
+        damage_weights=tuple(
+            sorted(
+                (name, _int(damage_weights, name, "reference_damage.kind_weights"))
+                for name in damage_weights
+            )
+        ),
+        truncate_to=_int(damage, "truncate_to_chars", "reference_damage"),
         knobs=tuple(knobs),
     )
 
@@ -564,6 +597,8 @@ class Builder:
         self.payouts: list[Payout] = []
         self.bank: list[BankLine] = []
         self.anomalies: list[Anomaly] = []
+        self.pairs: list[tuple[str, Record, Record]] = []  # (leg, one side, the other)
+        self.damage: list[tuple[str, LedgerEntry, Txn]] = []  # (kind, damaged row, true txn)
         holidays = set(settings.holidays)
         self.credit_date = (
             business_days_after(business_date, settings.lag_days, holidays)
@@ -595,12 +630,18 @@ class Builder:
         return f"le_{self.day_stamp}_{self.entry_seq:07d}"
 
     def pick_instrument(self) -> str:
-        point = self.rng.randrange(sum(weight for _, weight in self.s.instrument_weights))
-        for name, weight in self.s.instrument_weights:
+        return self.pick_weighted(self.s.instrument_weights, "instrument")
+
+    def pick_weighted(self, weights: tuple[tuple[str, int], ...], what: str) -> str:
+        total = sum(weight for _, weight in weights)
+        if total <= 0:
+            raise GenerationError(f"{what} weights are empty")
+        point = self.rng.randrange(total)
+        for name, weight in weights:
             if point < weight:
                 return name
             point -= weight
-        raise GenerationError("instrument weights are empty")
+        raise GenerationError(f"{what} weights are empty")
 
     def random_wall(self, *, after_cutoff: bool) -> datetime:
         while True:
@@ -644,6 +685,7 @@ class Builder:
             self.new_entry_id(), order_id, payment_id, "capture", instrument, "", "", wall
         )
         capture = Capture(txn, entry)
+        self.pairs.append(("ledger_gateway", entry, txn))
         if international:
             self.set_international(capture, self.s.fx_gateway_rate)
         else:
@@ -732,6 +774,7 @@ class Builder:
                 self.anomalies.extend(inject(self) for _ in range(self.counts[cause]))
         self.credit_payouts()
         self.number_bank_lines()
+        self.damage_references()
 
     def settle(self) -> None:
         members = [c.txn for c in self.captures if c.txn.settles]
@@ -797,7 +840,9 @@ class Builder:
                     f'NEFT CR, "{self.s.gateway_system.upper()}" settlement\nREF {payout.utr}'
                 )
                 tricky = False
-            self.bank.append(BankLine(payout.utr, payout.net, narration))
+            line = BankLine(payout.utr, payout.net, narration)
+            self.bank.append(line)
+            self.pairs.append(("payout_bank", payout, line))
         if tricky:
             raise GenerationError("no credited payout to carry the tricky narration")
 
@@ -807,6 +852,35 @@ class Builder:
         credit = format_date(self.credit_date).replace("-", "")
         for seq, line in enumerate(self.bank, start=1):
             line.stmt_ref = f"{self.s.bank_system}_{credit}_{self.day_stamp}_{seq:05d}"
+
+    def damage_references(self) -> None:
+        """Write a share of clean domestic captures' payment_ref wrong.
+
+        Runs last, so on a day with no damage configured no random draw is
+        made and every other byte is as it would be without this step. The true
+        pairing is untouched: only the text the ledger file carries changes.
+        """
+        count = apply_bps(self.txns, self.knobs.damaged_ref_per_10000, RoundMode.FLOOR)
+        if not count:
+            return
+        clean = [c for c in self.captures if not c.tagged and c.txn.scope == "domestic"]
+        if count > len(clean):
+            raise GenerationError(f"{count} damaged references wanted, {len(clean)} clean captures")
+        for capture in self.rng.sample(clean, count):
+            kind = self.pick_weighted(self.s.damage_weights, "reference_damage.kind")
+            true_id = capture.txn.payment_id
+            if kind == "missing":
+                written = ""
+            elif kind == "truncated":
+                if self.s.truncate_to >= len(true_id):
+                    raise GenerationError(
+                        f"truncating {true_id!r} to {self.s.truncate_to} keeps it"
+                    )
+                written = true_id[: self.s.truncate_to]
+            else:
+                written = true_id.upper()
+            capture.entry.payment_ref = written
+            self.damage.append((kind, capture.entry, capture.txn))
 
     # -- output
 
@@ -920,6 +994,25 @@ class Builder:
             "difficulty": self.difficulty.value,
             "rule_set": {"id": self.s.rule_set_id, "version": self.s.rule_version},
             "anomalies": [label for _, label in labelled],
+            "ref_damage": sorted(
+                (
+                    {
+                        "kind": kind,
+                        "subject": self.key(entry),
+                        "counterpart": self.key(txn),
+                        "written_ref": entry.payment_ref,
+                    }
+                    for kind, entry, txn in self.damage
+                ),
+                key=lambda item: item["subject"],
+            ),
+            "pairs": sorted(
+                (
+                    {"leg": leg, "keys": sorted([self.key(a), self.key(b)])}
+                    for leg, a, b in self.pairs
+                ),
+                key=lambda pair: (str(pair["leg"]), list(pair["keys"])),
+            ),
         }
 
 
@@ -986,6 +1079,7 @@ def inject_refund_partial(b: Builder) -> Anomaly:
     entry = b.add_entry(
         original.entry, payment_ref=refund_id, event_type="refund", amount=-part, wall=wall
     )
+    b.pairs.append(("ledger_gateway", entry, txn))
     return Anomaly(
         "REFUND_PARTIAL",
         [entry, txn],

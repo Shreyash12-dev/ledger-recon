@@ -83,7 +83,7 @@ def snapshot(engine: Engine) -> dict[str, list[tuple[Any, ...]]]:
                 tuple(row)
                 for row in connection.execute(
                     select(*(c for c in table.columns if c.name != "ingested_at")).order_by(
-                        table.c.id
+                        *table.primary_key.columns
                     )
                 )
             ]
@@ -112,7 +112,10 @@ def test_no_float_columns_and_every_amount_is_bigint(db: Engine) -> None:
                 "where table_schema = 'public'"
             )
         ).all()
-    assert not [c for c in columns if c.data_type in {"real", "double precision", "numeric"}]
+    # match_group.confidence is numeric(4,3) by the data model: a score, not an
+    # amount. Every other column stays clear of non-integer types.
+    inexact = [c for c in columns if c.data_type in {"real", "double precision", "numeric"}]
+    assert [(c.table_name, c.column_name) for c in inexact] == [("match_group", "confidence")]
     amounts = [c for c in columns if c.column_name.endswith(("_minor", "_bps"))]
     assert amounts
     assert all(c.data_type == "bigint" for c in amounts)

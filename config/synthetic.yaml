@@ -35,6 +35,14 @@ bank:
   charge_rounding: half_up
   unidentified_minor: { min: 50000, max: 2500000 }
 
+# Ledger payment_refs written wrong after the day is built, on clean domestic
+# captures only, so the true pair can be found on amount and date alone.
+# truncated keeps the first truncate_to_chars characters; case_mangled
+# upper-cases the id, which ingest case-folds back (FR-10).
+reference_damage:
+  kind_weights: { missing: 40, truncated: 40, case_mangled: 20 }
+  truncate_to_chars: 10
+
 difficulty:
   easy:
     txns_per_payout: 50
@@ -43,6 +51,7 @@ difficulty:
     identical_amount_run: 0 # captures sharing one gross inside a single payout
     split_refunds: false # refunds deducted across two payouts
     tricky_narration: false # a bank narration with a comma, a quote and a newline
+    damaged_ref_per_10000: 0 # share of captures whose ledger payment_ref is damaged
   normal:
     txns_per_payout: 200
     default_cause_count: 2
@@ -50,6 +59,7 @@ difficulty:
     identical_amount_run: 0
     split_refunds: false
     tricky_narration: false
+    damaged_ref_per_10000: 0
   hard:
     txns_per_payout: 500
     default_cause_count: 3
@@ -57,3 +67,4 @@ difficulty:
     identical_amount_run: 6
     split_refunds: true
     tricky_narration: true
+    damaged_ref_per_10000: 300 # 3%: missing, truncated or case-mangled references

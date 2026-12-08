@@ -204,3 +204,79 @@ def total(*amounts_minor: int) -> int:
 def net_of(gross_minor: int, *deductions_minor: int) -> int:
     """``gross_minor`` less every deduction. A negative deduction adds back."""
     return gross_minor - total(*deductions_minor)
+
+
+# --- comparison, for matching -------------------------------------------------------
+
+
+def tolerance_band(amount_minor: int, floor_minor: int, bps: int) -> int:
+    """The tolerance around ``amount_minor``: the larger of ``floor_minor`` and ``bps`` of it.
+
+    The proportional part is rounded down, so rounding never widens a band.
+    Both parameters must be non-negative. Raises ``AmountError`` otherwise.
+    """
+    if floor_minor < 0:
+        raise AmountError(f"floor_minor must be non-negative, got {floor_minor}")
+    return max(floor_minor, apply_bps(abs(amount_minor), bps, RoundMode.FLOOR))
+
+
+def within(a_minor: int, b_minor: int, tolerance_minor: int) -> bool:
+    """True when the two amounts differ by at most ``tolerance_minor``."""
+    if tolerance_minor < 0:
+        raise AmountError(f"tolerance must be non-negative, got {tolerance_minor}")
+    return abs(a_minor - b_minor) <= tolerance_minor
+
+
+def bucket(amount_minor: int, width_minor: int) -> int:
+    """The index of the ``width_minor``-wide bucket holding ``amount_minor``, floored."""
+    if width_minor < 1:
+        raise AmountError(f"bucket width must be at least 1, got {width_minor}")
+    return amount_minor // width_minor
+
+
+def convert_bounds(amount_minor: int, rate_bps: int) -> tuple[int, int]:
+    """Every value ``amount_minor * rate_bps / 10_000`` can take under any rounding mode.
+
+    Returns ``(floor, ceil)``, equal when the conversion is exact. Comparing
+    against the pair lets a caller check a conversion without choosing a rounding
+    mode that no rule states.
+    """
+    return apply_bps(amount_minor, rate_bps, RoundMode.FLOOR), apply_bps(
+        amount_minor, rate_bps, RoundMode.CEIL
+    )
+
+
+def gap_outside(value_minor: int, low_minor: int, high_minor: int) -> int:
+    """How far ``value_minor`` lies outside ``[low_minor, high_minor]``.
+
+    Positive above the range, negative below it, 0 inside it.
+    """
+    if low_minor > high_minor:
+        raise AmountError(f"empty range [{low_minor}, {high_minor}]")
+    if value_minor > high_minor:
+        return value_minor - high_minor
+    if value_minor < low_minor:
+        return value_minor - low_minor
+    return 0
+
+
+# --- shares, for match rates ----------------------------------------------------------
+
+# Basis points per per cent: a unit conversion, not a rate.
+_BPS_PER_PERCENT = 10**2
+
+
+def share_bps(part: int, whole: int) -> int:
+    """``part`` as basis points of ``whole``, rounded down so a rate is never overstated.
+
+    ``whole`` must be positive and ``part`` between 0 and ``whole``. Raises
+    ``AmountError`` otherwise: there is no share of nothing.
+    """
+    if whole <= 0 or not 0 <= part <= whole:
+        raise AmountError(f"no share of {part} in {whole}")
+    return _divide(part * _BPS_PER_UNIT, whole, RoundMode.FLOOR)
+
+
+def format_percent(bps: int) -> str:
+    """Basis points as a percentage with two decimals: 9972 is ``99.72%``."""
+    return f"{format_amount(bps, _BPS_PER_PERCENT)}%"

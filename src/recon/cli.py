@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -21,7 +21,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from recon.adapters.mapping import MappingError, SourceMapping, load_currencies, load_mapping
 from recon.clock import format_date, parse_date
 from recon.db.session import database_url, make_engine
+from recon.engine.summary import MatchSummary
+from recon.money import format_amount, format_percent
+from recon.rules.loader import RuleError
 from recon.run.ingest import IngestResult, Outcome, ingest_file
+from recon.run.match import NothingIngestedError, RunInProgressError, run_matching
+from recon.run.rules import load_published_rules
 
 # The driver otherwise waits over two minutes for a database that is not running.
 # A connect_timeout in DATABASE_URL takes precedence.
@@ -147,6 +152,102 @@ def ingest(
         _fail(error)
     if any(result.outcome is Outcome.FAILED for _, result in results):
         raise typer.Exit(1)
+
+
+def _table(title: str | None = None, *, show_header: bool = True) -> Table:
+    # No side borders, so every column fits an 80-column terminal.
+    return Table(
+        title=title,
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        show_header=show_header,
+        padding=(0, 1, 0, 0),
+    )
+
+
+def _stage_table(day: date, summary: MatchSummary) -> Table:
+    table = _table(f"Match for {format_date(day)}")
+    table.add_column("Leg", no_wrap=True)
+    table.add_column("Stage", no_wrap=True)
+    table.add_column("Groups", justify="right", no_wrap=True)
+    table.add_column("Records matched", justify="right", no_wrap=True)
+    for stage in summary.stages:
+        table.add_row(stage.leg.value, stage.stage.value, f"{stage.groups:,}", f"{stage.records:,}")
+    return table
+
+
+def _totals_table(summary: MatchSummary, scales: Mapping[str, int]) -> Table:
+    table = _table(show_header=False)
+    table.add_column(no_wrap=True)
+    table.add_column(no_wrap=True)
+    table.add_row("Records matched", f"{summary.records_matched:,}")
+    table.add_row("Records unmatched", f"{summary.records_unmatched:,}")
+    rate = summary.rate_by_count_bps
+    table.add_row(
+        "Match rate by count",
+        "n/a: no ledger rows"
+        if rate is None
+        else f"{format_percent(rate)} of ledger rows "
+        f"({summary.ledger_matched:,} of {summary.ledger_rows:,})",
+    )
+    label = "Match rate by value"
+    for value in summary.ledger_value:
+        scale = scales[value.currency]
+        by_value = value.rate_bps
+        table.add_row(
+            label,
+            f"n/a: no {value.currency} value"
+            if by_value is None
+            else f"{format_percent(by_value)} of ledger {value.currency} "
+            f"({format_amount(value.matched_minor, scale)} of "
+            f"{format_amount(value.total_minor, scale)})",
+        )
+        label = ""  # one line per currency under a single label
+    if not summary.ledger_value:
+        table.add_row(label, "n/a: no ledger rows")
+    return table
+
+
+@app.command()
+def match(
+    business_date: Annotated[str, typer.Option("--date", help="Business date, YYYY-MM-DD.")],
+    rules_file: Annotated[
+        Path, typer.Option("--rules", help="Rule file, relative to --config-dir.")
+    ] = Path("gateways/razorpay.yaml"),
+    config_dir: Annotated[
+        Path, typer.Option("--config-dir", help="Where the rule files and currencies live.")
+    ] = Path("config"),
+) -> None:
+    """Run the matching cascade over the data ingested for a date and summarise it.
+
+    Matching the same files under the same rules again is a no-op that prints
+    the stored summary. Match rates are over ledger rows, by count and by value.
+    """
+    try:
+        day = parse_date(business_date)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--date") from exc
+
+    try:
+        scales = load_currencies(config_dir / "currencies.yaml")
+        engine = _engine()
+    except (OSError, yaml.YAMLError, MappingError, RuntimeError, SQLAlchemyError) as exc:
+        _fail(str(exc))
+    try:
+        rules = load_published_rules(engine, config_dir / rules_file, config_dir)
+        result = run_matching(engine, day, rules)
+    except (RuleError, NothingIngestedError, RunInProgressError) as exc:
+        _fail(str(exc))
+    except (OSError, SQLAlchemyError) as exc:
+        # The driver's message, without SQLAlchemy's SQL and parameter dump.
+        _fail(str(getattr(exc, "orig", None) or exc).strip())
+    finally:
+        engine.dispose()
+
+    console = Console()
+    console.print(_stage_table(day, result.summary))
+    console.print(_totals_table(result.summary, scales))
+    typer.echo(result.message)
 
 
 if __name__ == "__main__":

@@ -106,6 +106,18 @@ def add_seconds(moment: datetime, n: int) -> datetime:
     return (moment.astimezone(UTC) + shift).astimezone(moment.tzinfo)
 
 
+def local_date(instant: datetime, tz_name: str) -> date:
+    """The calendar date ``instant`` falls on in ``tz_name``. A naive datetime raises."""
+    if instant.tzinfo is None:
+        raise ValueError(f"naive datetime {instant!r}: a UTC instant is needed")
+    return instant.astimezone(_zone(tz_name)).date()
+
+
+def days_apart(first: date, second: date) -> int:
+    """The number of calendar days between two dates, whichever comes first."""
+    return abs((second - first).days)
+
+
 def _zone(tz_name: str) -> ZoneInfo:
     try:
         return ZoneInfo(tz_name)

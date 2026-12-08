@@ -15,16 +15,24 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Dialect,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
+    Numeric,
+    PrimaryKeyConstraint,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from recon.engine.model import CONFIDENCE_SCALE, Leg, RecordType, Role
+from recon.money import format_amount, parse_amount
 
 # Postgres' own default names, so the migration and the models agree.
 NAMING = {
@@ -182,3 +190,89 @@ CANONICAL_MODELS: dict[str, type[CanonicalRecord]] = {
     "gateway_payout": GatewayPayout,
     "bank": BankLine,
 }
+
+
+# --- runs and matching ------------------------------------------------------------
+
+
+def _one_of(column: str, values: list[str]) -> str:
+    return f"{column} in ({', '.join(repr(v) for v in values)})"
+
+
+class Permille(TypeDecorator[int]):
+    """``numeric(4,3)`` in the database, whole thousandths in Python.
+
+    Values cross as decimal text through ``recon.money``, so nothing here does
+    arithmetic on a ``Decimal`` or a float.
+    """
+
+    impl = Numeric(4, 3)
+    cache_ok = True
+
+    def process_bind_param(self, value: int | None, dialect: Dialect) -> str | None:
+        return None if value is None else format_amount(value, CONFIDENCE_SCALE)
+
+    def process_result_value(self, value: object | None, dialect: Dialect) -> int | None:
+        return None if value is None else parse_amount(str(value), CONFIDENCE_SCALE)
+
+
+class ReconRun(Base):
+    __tablename__ = "recon_run"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["rule_set_id", "rule_version"],
+            ["rule_set.id", "rule_set.version"],
+            name="recon_run_rule_set_id_fkey",
+        ),
+        CheckConstraint(_one_of("status", ["running", "complete", "failed"]), name="status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_key: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    business_date: Mapped[date] = mapped_column(Date)
+    rule_set_id: Mapped[str] = mapped_column(Text)
+    rule_version: Mapped[str] = mapped_column(Text)
+    config_hash: Mapped[str] = mapped_column(CHAR(64))
+    replay_of: Mapped[int | None] = mapped_column(ForeignKey("recon_run.id"))
+    replay_reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MatchGroupRow(Base):
+    __tablename__ = "match_group"
+    __table_args__ = (
+        CheckConstraint(_one_of("leg", [leg.value for leg in Leg]), name="leg"),
+        # The data model's three stages; grouping arrives in phase 5.
+        CheckConstraint(_one_of("stage", ["exact", "tolerance", "grouping"]), name="stage"),
+        CheckConstraint(_one_of("status", ["matched", "partial"]), name="status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("recon_run.id"))
+    leg: Mapped[str] = mapped_column(Text)
+    stage: Mapped[str] = mapped_column(Text)
+    rule_version: Mapped[str] = mapped_column(Text)
+    confidence_permille: Mapped[int] = mapped_column("confidence", Permille)
+    residual_minor: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(Text)
+
+
+class MatchMemberRow(Base):
+    __tablename__ = "match_member"
+    __table_args__ = (
+        PrimaryKeyConstraint("group_id", "record_type", "record_id", "role"),
+        Index(None, "natural_key"),
+        CheckConstraint(_one_of("record_type", [t.value for t in RecordType]), name="record_type"),
+        CheckConstraint(_one_of("role", [role.value for role in Role]), name="role"),
+    )
+
+    group_id: Mapped[int] = mapped_column(ForeignKey("match_group.id", ondelete="CASCADE"))
+    record_type: Mapped[str] = mapped_column(Text)
+    record_id: Mapped[int] = mapped_column(BigInteger)
+    natural_key: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    allocated_minor: Mapped[int] = mapped_column(BigInteger)

@@ -141,6 +141,13 @@ class Day:
         result: dict[str, Any] = WORLD["difficulty"][self.difficulty]
         return result
 
+    def true_ref(self, row: Row) -> str:
+        """The payment id a ledger row truly refers to, even if its ref was damaged."""
+        for damage in self.labels["ref_damage"]:
+            if damage["subject"] == ledger_key(row):
+                return str(damage["counterpart"]).rsplit(":", 1)[1]
+        return row["payment_ref"]
+
     def of(self, cause: str) -> list[dict[str, Any]]:
         return [a for a in self.anomalies if a["cause"] == cause]
 
@@ -260,9 +267,10 @@ def gw_by_id(d: Day) -> dict[str, Row]:
 
 
 def ledger_by_payment(d: Day) -> dict[str, list[Row]]:
+    """Ledger rows by the payment they truly refer to (see ``Day.true_ref``)."""
     found: dict[str, list[Row]] = defaultdict(list)
     for row in d.ledger:
-        found[row["payment_ref"]].append(row)
+        found[d.true_ref(row)].append(row)
     return found
 
 
@@ -452,7 +460,7 @@ def test_unlabelled_ledger_captures_agree_with_the_gateway(day: Day) -> None:
     for row in day.ledger:
         if row["event_type"] != "capture" or ledger_key(row) in labelled:
             continue
-        g = gateway[row["payment_ref"]]
+        g = gateway[day.true_ref(row)]
         assert g["order_id"] == row["order_id"]
         assert (g["instrument"], g["scope"]) == (row["instrument"], row["scope"])
         assert g["settle_currency"] == RULES["rule_set"]["currency"]
@@ -476,7 +484,7 @@ def test_unlabelled_captures_happen_on_the_day_before_cutoff(day: Day) -> None:
         assert wall.date() == BUSINESS_DATE
         assert not is_after_cutoff(wall, CUTOFF)
         assert to_utc(row["occurred_at_local"], row["tz"]) == utc(
-            gateway[row["payment_ref"]]["captured_at"]
+            gateway[day.true_ref(row)]["captured_at"]
         )
 
 
@@ -493,7 +501,7 @@ def test_gateway_and_ledger_link_one_to_one(day: Day) -> None:
             assert len(linked) == 1, row
     ids = gw_by_id(day)
     for row in day.ledger:
-        assert row["payment_ref"] in ids, row
+        assert day.true_ref(row) in ids, row
 
 
 def test_payout_arithmetic(day: Day) -> None:

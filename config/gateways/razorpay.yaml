@@ -1,0 +1,70 @@
+# Rule set for the domestic Razorpay profile. Immutable once a run has used it:
+# publish a new version rather than editing this one in place.
+rule_set:
+  id: razorpay-domestic
+  version: "2026.12.01"
+  currency: INR
+  minor_unit_scale: 100
+
+fees:
+  - applies_to:
+      instrument: [card, netbanking, upi]
+      scope: domestic
+    rate_bps: 200 # 2.00%
+    fixed_minor: 0
+    tax:
+      rate_bps: 1800 # 18%
+      base: fee # fee | gross -- GST on MDR is on the fee
+    rounding:
+      mode: half_up # half_up | half_even | floor | ceil
+      unit_minor: 1
+      applied_at: per_transaction # per_transaction | per_payout
+  - applies_to:
+      instrument: [card]
+      scope: international
+    rate_bps: 350
+    fixed_minor: 0
+    tax: { rate_bps: 1800, base: fee }
+    rounding: { mode: half_up, unit_minor: 1, applied_at: per_transaction }
+
+# Not in the DESIGN.md example rule file. The CHARGEBACK signature ("a settled
+# capture plus a fixed fee plus tax") needs the fee and its tax from somewhere.
+chargeback:
+  fixed_fee_minor: 150000 # 1,500.00
+  tax: { rate_bps: 1800, base: fee }
+  rounding: { mode: half_up, unit_minor: 1, applied_at: per_transaction }
+
+settlement:
+  cutoff_local: "23:00"
+  timezone: Asia/Kolkata
+  lag_days: 2
+  lag_calendar: business # business | calendar
+  holidays_ref: holidays/in-2026.yaml
+
+tolerances:
+  exact_id:
+    amount_minor: 0
+  amount_date:
+    amount_minor: 100 # 1.00 absolute floor
+    amount_bps: 5 # or 0.05% of gross, whichever is larger
+    date_days: 2
+  grouping:
+    residual_minor_per_member: 2
+    residual_minor_total: 500
+    max_members: 2000
+  rounding_absorb_minor: 2 # at or below this, auto-resolve as ROUNDING
+
+fx:
+  rate_source: gateway_report
+  book_rate_field: ledger.booked_rate
+  rate_tolerance_bps: 25
+
+policy:
+  auto_resolve:
+    - cause: ROUNDING
+      max_abs_minor: 2
+    - cause: FEE
+      requires: exact_formula_match
+  require_approval:
+    causes: [CHARGEBACK, UNIDENTIFIED, FX_RATE, REFUND_PARTIAL]
+  escalate_after_days: 3

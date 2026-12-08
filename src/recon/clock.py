@@ -50,6 +50,60 @@ def to_utc(local_text: str, tz_name: str) -> datetime:
     return first.astimezone(UTC)
 
 
+def format_utc(instant: datetime) -> str:
+    """Render an aware datetime as UTC text: ``YYYY-MM-DDTHH:MM:SSZ``.
+
+    Microseconds are appended only when non-zero. ``to_utc(text, "UTC")``
+    reads the result back exactly. A naive datetime raises ``ValueError``.
+    """
+    if instant.utcoffset() is None:
+        raise ValueError(f"format_utc needs an aware datetime, got naive {instant!r}")
+    return instant.astimezone(UTC).replace(tzinfo=None).isoformat() + "Z"
+
+
+def format_local(wall_clock: datetime) -> str:
+    """Render a naive wall-clock datetime as ``YYYY-MM-DD HH:MM:SS``.
+
+    Microseconds are appended only when non-zero. An aware datetime raises
+    ``ValueError``: local text never carries an offset of its own.
+    """
+    if wall_clock.tzinfo is not None:
+        raise ValueError(f"format_local needs a naive wall-clock time, got aware {wall_clock!r}")
+    return wall_clock.isoformat(sep=" ")
+
+
+def format_date(day: date) -> str:
+    """Render a date as ``YYYY-MM-DD``. A ``datetime`` raises ``TypeError``."""
+    if isinstance(day, datetime):
+        raise TypeError("format_date takes a date; use format_utc or format_local for a datetime")
+    return day.isoformat()
+
+
+def add_days(day: date, n: int) -> date:
+    """Return the date ``n`` calendar days after ``day``; ``n`` may be negative.
+
+    A ``datetime`` raises ``TypeError``: shifting a timestamp is ``add_seconds``.
+    """
+    if isinstance(day, datetime):
+        raise TypeError("add_days takes a date; use add_seconds to shift a datetime")
+    return day + timedelta(days=n)
+
+
+def add_seconds(moment: datetime, n: int) -> datetime:
+    """Return ``moment`` shifted by ``n`` seconds; ``n`` may be negative.
+
+    A naive datetime moves on the wall clock. An aware datetime moves by
+    elapsed time, so crossing a DST change lands on the correct local time,
+    and the result keeps the input's tzinfo.
+    """
+    shift = timedelta(seconds=n)
+    if moment.tzinfo is None:
+        return moment + shift
+    # Aware arithmetic in Python is wall-clock arithmetic within one tzinfo, so
+    # go through UTC to move by elapsed time.
+    return (moment.astimezone(UTC) + shift).astimezone(moment.tzinfo)
+
+
 def _zone(tz_name: str) -> ZoneInfo:
     try:
         return ZoneInfo(tz_name)

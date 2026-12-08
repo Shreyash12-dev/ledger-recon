@@ -1,0 +1,59 @@
+# World parameters for tools/gen_synthetic.py only. The engine never reads this
+# file. Gateway fee, tax, cutoff, lag and holidays come from the rule set named
+# below, so the generator and the engine share one source for those.
+rules: gateways/razorpay.yaml
+
+sources:
+  ledger: internal
+  gateway: razorpay
+  bank: hdfc
+
+capture:
+  amount_minor: { min: 10000, max: 5000000 } # 100.00 .. 50,000.00
+  instrument_weights: { upi: 50, card: 30, netbanking: 20 }
+  international_card_per_10000: 300 # share of card captures that are international
+
+fx:
+  currency: USD
+  units_minor: { min: 1000, max: 50000 } # 10.00 .. 500.00 USD
+  gateway_rate_bps: 884000 # 88.40, the gateway's conversion rate
+  book_rate_bps: 881000 # 88.10, the company's own rate, used on FX_RATE rows
+  rounding: half_up # card-currency units times a rate, rounded to settle-currency minor units
+
+payout:
+  initiated_local: "10:00" # on the expected credit date
+
+refund:
+  share_bps: { min: 1000, max: 9000 } # refunded part as a share of the original gross
+
+duplicate:
+  delay_seconds: { min: 1, max: 9 } # second webhook arrives this much later
+
+bank:
+  charge_minor: 1500 # 15.00 transfer charge
+  charge_tax_bps: 1800 # GST on the charge
+  charge_rounding: half_up
+  unidentified_minor: { min: 50000, max: 2500000 }
+
+difficulty:
+  easy:
+    txns_per_payout: 50
+    default_cause_count: 1
+    chargeback_age_days: 7
+    identical_amount_run: 0 # captures sharing one gross inside a single payout
+    split_refunds: false # refunds deducted across two payouts
+    tricky_narration: false # a bank narration with a comma, a quote and a newline
+  normal:
+    txns_per_payout: 200
+    default_cause_count: 2
+    chargeback_age_days: 10
+    identical_amount_run: 0
+    split_refunds: false
+    tricky_narration: false
+  hard:
+    txns_per_payout: 500
+    default_cause_count: 3
+    chargeback_age_days: 21 # three weeks: outside a normal lookback window
+    identical_amount_run: 6
+    split_refunds: true
+    tricky_narration: true

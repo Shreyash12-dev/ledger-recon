@@ -1,0 +1,278 @@
+{
+  "anomalies": [
+    {
+      "cause": "FEE",
+      "detail": {},
+      "expected_delta_minor": -38539,
+      "note": "Gateway line reports no fee, yet net 18883.92 is gross 19269.31 less a fee of 385.39.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_5myau0agnaxnbe",
+        "ledger:internal:le_0002761"
+      ]
+    },
+    {
+      "cause": "FEE",
+      "detail": {},
+      "expected_delta_minor": -60694,
+      "note": "Gateway line reports no fee, yet net 29740.08 is gross 30347.02 less a fee of 606.94.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_m6vek9078dttwl",
+        "ledger:internal:le_0004201"
+      ]
+    },
+    {
+      "cause": "FEE_TAX",
+      "detail": {},
+      "expected_delta_minor": -3027,
+      "note": "Net 8210.22 is short a further 30.27: tax on the 168.17 fee, withheld but not reported on the line.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_07xhx0j8kfudcu",
+        "ledger:internal:le_0000469"
+      ]
+    },
+    {
+      "cause": "FEE_TAX",
+      "detail": {},
+      "expected_delta_minor": -5537,
+      "note": "Net 15017.50 is short a further 55.37: tax on the 307.61 fee, withheld but not reported on the line.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_bv2l0jmzlqa3f0",
+        "ledger:internal:le_0004431"
+      ]
+    },
+    {
+      "cause": "REFUND_PARTIAL",
+      "detail": {},
+      "expected_delta_minor": -1548386,
+      "note": "Refund of 15483.86 against capture pay_ci7bda7o01ndbg of 19682.05, deducted from a payout.",
+      "references": [
+        "gw:razorpay:pay_ci7bda7o01ndbg",
+        "ledger:internal:le_0001184"
+      ],
+      "subjects": [
+        "gw:razorpay:rfnd_52x43s99jjhezv",
+        "ledger:internal:le_0005002"
+      ]
+    },
+    {
+      "cause": "REFUND_PARTIAL",
+      "detail": {},
+      "expected_delta_minor": -4491334,
+      "note": "Refund of 44913.34 against capture pay_69q3gymxqkgz4z of 49948.12, deducted from a payout.",
+      "references": [
+        "gw:razorpay:pay_69q3gymxqkgz4z",
+        "ledger:internal:le_0001694"
+      ],
+      "subjects": [
+        "gw:razorpay:rfnd_qcqv0jo02gnias",
+        "ledger:internal:le_0005001"
+      ]
+    },
+    {
+      "cause": "CHARGEBACK",
+      "detail": {
+        "original_captured_on": "2026-11-21",
+        "original_gross_minor": 4496535
+      },
+      "expected_delta_minor": -4673535,
+      "note": "Debit of 46735.35: capture pay_a1ppglqvfu65o6 of 44965.35 from 2026-11-21, plus a 1500.00 chargeback fee and 270.00 tax on it.",
+      "references": [
+        "gw:razorpay:pay_a1ppglqvfu65o6"
+      ],
+      "subjects": [
+        "gw:razorpay:chbk_a3coiyvo8jsuqa"
+      ]
+    },
+    {
+      "cause": "CHARGEBACK",
+      "detail": {
+        "original_captured_on": "2026-11-21",
+        "original_gross_minor": 2590375
+      },
+      "expected_delta_minor": -2767375,
+      "note": "Debit of 27673.75: capture pay_bq3b73v6ab24hk of 25903.75 from 2026-11-21, plus a 1500.00 chargeback fee and 270.00 tax on it.",
+      "references": [
+        "gw:razorpay:pay_bq3b73v6ab24hk"
+      ],
+      "subjects": [
+        "gw:razorpay:chbk_j1oujl9s3o5ns4"
+      ]
+    },
+    {
+      "cause": "TIMING_CUTOFF",
+      "detail": {},
+      "expected_delta_minor": 0,
+      "note": "Captured at 2026-12-01 23:06:11, after the 23:00 cutoff: settles in the next cycle. Amounts agree exactly.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_355825tjtgz5ku",
+        "ledger:internal:le_0001839"
+      ]
+    },
+    {
+      "cause": "TIMING_CUTOFF",
+      "detail": {},
+      "expected_delta_minor": 0,
+      "note": "Captured at 2026-12-01 23:02:16, after the 23:00 cutoff: settles in the next cycle. Amounts agree exactly.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_qg6izqf82wk1l3",
+        "ledger:internal:le_0001247"
+      ]
+    },
+    {
+      "cause": "TIMING_BANK",
+      "detail": {},
+      "expected_delta_minor": -486782272,
+      "note": "Payout utr_0notoa5lzgjkgs of 4867822.72 was initiated but no bank credit carries its UTR.",
+      "references": [],
+      "subjects": [
+        "payout:razorpay:utr_0notoa5lzgjkgs"
+      ]
+    },
+    {
+      "cause": "TIMING_BANK",
+      "detail": {},
+      "expected_delta_minor": -480924959,
+      "note": "Payout utr_faxi06a6ox6ff5 of 4809249.59 was initiated but no bank credit carries its UTR.",
+      "references": [],
+      "subjects": [
+        "payout:razorpay:utr_faxi06a6ox6ff5"
+      ]
+    },
+    {
+      "cause": "FX_RATE",
+      "detail": {
+        "book_rate_bps": 881000,
+        "gateway_rate_bps": 884000
+      },
+      "expected_delta_minor": 11811,
+      "note": "USD 393.70 booked at 88.1000 is 34684.97; the gateway converted at 88.4000 to 34803.08. Fee 1218.11 and tax 219.26 on the row are normal.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_7e2fnbjsbc10os",
+        "ledger:internal:le_0003045"
+      ]
+    },
+    {
+      "cause": "FX_RATE",
+      "detail": {
+        "book_rate_bps": 881000,
+        "gateway_rate_bps": 884000
+      },
+      "expected_delta_minor": 1274,
+      "note": "USD 42.48 booked at 88.1000 is 3742.49; the gateway converted at 88.4000 to 3755.23. Fee 131.43 and tax 23.66 on the row are normal.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_uyyisn4ct55pbi",
+        "ledger:internal:le_0000203"
+      ]
+    },
+    {
+      "cause": "ROUNDING",
+      "detail": {
+        "gateway_rounding": "floor",
+        "rule_rounding": "half_up"
+      },
+      "expected_delta_minor": 1,
+      "note": "Tax on the 759.37 fee rounded floor to 136.68 where the rule's half_up gives 136.69.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_895uj09w9f4phf",
+        "ledger:internal:le_0002799"
+      ]
+    },
+    {
+      "cause": "ROUNDING",
+      "detail": {
+        "gateway_rounding": "floor",
+        "rule_rounding": "half_up"
+      },
+      "expected_delta_minor": 1,
+      "note": "Tax on the 164.55 fee rounded floor to 29.61 where the rule's half_up gives 29.62.",
+      "references": [],
+      "subjects": [
+        "gw:razorpay:pay_dvhb38y8w52wzj",
+        "ledger:internal:le_0003415"
+      ]
+    },
+    {
+      "cause": "DUPLICATE",
+      "detail": {},
+      "expected_delta_minor": -4401045,
+      "note": "Ledger rows le_0001315 and le_0005004 both book payment pay_l2q843xi24kuv1 for 44010.45, 7s apart.",
+      "references": [
+        "gw:razorpay:pay_l2q843xi24kuv1"
+      ],
+      "subjects": [
+        "ledger:internal:le_0001315",
+        "ledger:internal:le_0005004"
+      ]
+    },
+    {
+      "cause": "DUPLICATE",
+      "detail": {},
+      "expected_delta_minor": -3485061,
+      "note": "Ledger rows le_0001502 and le_0005003 both book payment pay_5p5xutojkx3yic for 34850.61, 2s apart.",
+      "references": [
+        "gw:razorpay:pay_5p5xutojkx3yic"
+      ],
+      "subjects": [
+        "ledger:internal:le_0001502",
+        "ledger:internal:le_0005003"
+      ]
+    },
+    {
+      "cause": "BANK_CHARGE",
+      "detail": {},
+      "expected_delta_minor": -1770,
+      "note": "Bank debit of 17.70: a 15.00 charge plus 2.70 tax, with no gateway counterpart.",
+      "references": [],
+      "subjects": [
+        "bank:hdfc:hdfc_20261203_00008"
+      ]
+    },
+    {
+      "cause": "BANK_CHARGE",
+      "detail": {},
+      "expected_delta_minor": -1770,
+      "note": "Bank debit of 17.70: a 15.00 charge plus 2.70 tax, with no gateway counterpart.",
+      "references": [],
+      "subjects": [
+        "bank:hdfc:hdfc_20261203_00024"
+      ]
+    },
+    {
+      "cause": "UNIDENTIFIED",
+      "detail": {},
+      "expected_delta_minor": 2350507,
+      "note": "Bank credit of 23505.07 with no UTR and no gateway or ledger origin.",
+      "references": [],
+      "subjects": [
+        "bank:hdfc:hdfc_20261203_00001"
+      ]
+    },
+    {
+      "cause": "UNIDENTIFIED",
+      "detail": {},
+      "expected_delta_minor": 289167,
+      "note": "Bank credit of 2891.67 with no UTR and no gateway or ledger origin.",
+      "references": [],
+      "subjects": [
+        "bank:hdfc:hdfc_20261203_00004"
+      ]
+    }
+  ],
+  "business_date": "2026-12-01",
+  "difficulty": "normal",
+  "rule_set": {
+    "id": "razorpay-domestic",
+    "version": "2026.12.01"
+  },
+  "seed": 42,
+  "txns": 5000
+}

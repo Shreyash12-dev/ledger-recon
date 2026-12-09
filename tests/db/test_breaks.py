@@ -13,7 +13,6 @@ from pathlib import Path
 
 import gen_synthetic as gen
 import pytest
-from recon.run.breaks import move_break
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -27,6 +26,7 @@ from recon.db.rule_store import DbRuleSetStore
 from recon.engine.cascade import run_cascade
 from recon.rules.loader import load_rule_set, publish
 from recon.rules.schema import RuleSet
+from recon.run.breaks import move_break
 from recon.run.ingest import ingest_file
 from recon.run.match import load_records, run_matching
 

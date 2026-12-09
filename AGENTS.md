@@ -34,6 +34,10 @@ file and DESIGN.md disagree, DESIGN.md wins.
    in dict or database order. Same inputs plus same rule version must give
    identical output.
 
+7. Never annotate a canonical record as `object`. Use the record union
+   (LedgerRecord | GatewayRecord | PayoutRecord | BankRecord) or a Protocol
+   that declares the fields you read.
+
 ## Commands
 
 ```

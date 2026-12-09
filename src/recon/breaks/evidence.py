@@ -295,7 +295,8 @@ def _order_ref(record: AnyRecord) -> str | None:
 
 def _by_order(records: Records) -> dict[str, list[AnyRecord]]:
     found: dict[str, list[AnyRecord]] = {}
-    for record in (*records.ledger, *records.gateway):
+    with_order: tuple[LedgerRecord | GatewayRecord, ...] = (*records.ledger, *records.gateway)
+    for record in with_order:
         if record.order_ref:
             found.setdefault(record.order_ref, []).append(record)
     return found
@@ -305,10 +306,13 @@ def build_break_evidence(
     records: Records, result: CascadeResult, rules: RuleSet
 ) -> tuple[BreakEvidence, ...]:
     """One ``BreakEvidence`` per connected set of open records, in natural-key order."""
-    by_key: dict[str, AnyRecord] = {
-        r.natural_key: r
-        for r in (*records.ledger, *records.gateway, *records.payouts, *records.bank)
-    }
+    every: tuple[AnyRecord, ...] = (
+        *records.ledger,
+        *records.gateway,
+        *records.payouts,
+        *records.bank,
+    )
+    by_key: dict[str, AnyRecord] = {r.natural_key: r for r in every}
     open_legs = _open_legs(records, result.groups)
 
     components = _Components(open_legs)

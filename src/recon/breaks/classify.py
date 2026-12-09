@@ -382,6 +382,7 @@ def _bank_charge(ev: BreakEvidence, rules: RuleSet) -> Hit:
 def _rounding(ev: BreakEvidence, rules: RuleSet) -> Hit:
     """The residual is within the per-row rounding the rules absorb."""
     absorb = rules.tolerances.rounding_absorb_minor
+    parts: tuple[Part, ...]
     if len(ev.partial_groups) == 1:  # matched, but with a residual left over
         residual = ev.partial_groups[0].residual_minor
         _need(within(residual, 0, absorb), "the residual is beyond the absorb limit")

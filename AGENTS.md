@@ -69,5 +69,5 @@ All three of pytest, ruff and mypy must pass before you say a task is done.
 
 ## Current phase
 
-Phase 3, the rules engine. Scope and exit criteria are in the phase plan in
+Phase 5, N-to-M grouping and allocation. Scope and exit criteria are in the phase plan in
 `docs/DESIGN.md`. Do not start the next phase until this one's tests pass.

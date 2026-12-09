@@ -245,7 +245,7 @@ class MatchGroupRow(Base):
     __tablename__ = "match_group"
     __table_args__ = (
         CheckConstraint(_one_of("leg", [leg.value for leg in Leg]), name="leg"),
-        # The data model's three stages; grouping arrives in phase 5.
+        # The data model's three stages.
         CheckConstraint(_one_of("stage", ["exact", "tolerance", "grouping"]), name="stage"),
         CheckConstraint(_one_of("status", ["matched", "partial"]), name="status"),
     )

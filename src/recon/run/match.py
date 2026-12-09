@@ -8,6 +8,9 @@ rule_version, config_hash)``. Submitting a key that already completed is a
 no-op that names the run. A group's identity is its fingerprint, so a group a
 previous run already stored is not stored twice: it stays with the run that
 first found it.
+
+Before a run commits, the allocation laws are checked against what it stored
+(``recon.run.allocation_check``); a breach rolls the run back and fails it.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from recon.engine.records import Records, record_from_fields
 from recon.engine.summary import MatchSummary, summarise
 from recon.rules.loader import config_hash
 from recon.rules.schema import RuleSet
+from recon.run.allocation_check import assert_allocations
 
 # Files a run reads: anything ingested for the date that did not fail outright.
 USABLE_FILES = ("parsed", "partial")
@@ -224,6 +228,9 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
             result = run_cascade(records, rules)
             summary = summarise(records, result)
             stored = _store(session, run_id, result.groups, ids)
+            # Both allocation laws, asserted before anything commits.
+            session.flush()
+            assert_allocations(session, [g.fingerprint for g in result.groups], rules)
             session.execute(
                 update(ReconRun)
                 .where(ReconRun.id == run_id)

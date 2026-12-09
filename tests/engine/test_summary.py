@@ -36,6 +36,8 @@ def test_every_leg_and_stage_is_listed_in_cascade_order_even_when_empty() -> Non
         StageCount(Leg.LEDGER_GATEWAY, Stage.TOLERANCE, groups=1, records=2),
         StageCount(Leg.PAYOUT_BANK, Stage.EXACT, groups=1, records=2),
         StageCount(Leg.PAYOUT_BANK, Stage.TOLERANCE, groups=0, records=0),
+        StageCount(Leg.PAYOUT_BANK, Stage.GROUPING, groups=0, records=0),
+        StageCount(Leg.GATEWAY_PAYOUT, Stage.GROUPING, groups=0, records=0),
     )
 
 

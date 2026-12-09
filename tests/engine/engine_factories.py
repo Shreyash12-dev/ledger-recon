@@ -133,6 +133,31 @@ def bank(
     )
 
 
+def with_grouping(
+    rules: RuleSet = RULES,
+    *,
+    per_member: int | None = None,
+    total: int | None = None,
+    max_members: int | None = None,
+) -> RuleSet:
+    """The rule set with some grouping tolerances replaced."""
+    tolerances = rules.tolerances
+    grouping = tolerances.grouping.model_copy(
+        update={
+            k: v
+            for k, v in (
+                ("residual_minor_per_member", per_member),
+                ("residual_minor_total", total),
+                ("max_members", max_members),
+            )
+            if v is not None
+        }
+    )
+    return rules.model_copy(
+        update={"tolerances": tolerances.model_copy(update={"grouping": grouping})}
+    )
+
+
 def with_tolerances(
     rules: RuleSet = RULES,
     *,

@@ -57,7 +57,7 @@ def stage_rows(output: str) -> dict[tuple[str, str], tuple[int, int]]:
     rows = {}
     for line in output.splitlines():
         found = re.fullmatch(
-            r"\s*(ledger_gateway|payout_bank)\s+(\w+)\s+([\d,]+)\s+([\d,]+)\s*", line
+            r"\s*(ledger_gateway|payout_bank|gateway_payout)\s+(\w+)\s+([\d,]+)\s+([\d,]+)\s*", line
         )
         if found:
             leg, stage, groups, records = found.groups()
@@ -95,7 +95,8 @@ def test_it_prints_groups_and_records_per_stage(ingested: Engine) -> None:
     # Every leg and stage is listed, an empty one as zeros.
     assert set(rows) == {
         ("ledger_gateway", "exact"), ("ledger_gateway", "tolerance"),
-        ("payout_bank", "exact"), ("payout_bank", "tolerance"),
+        ("payout_bank", "exact"), ("payout_bank", "tolerance"), ("payout_bank", "grouping"),
+        ("gateway_payout", "grouping"),
     }  # fmt: skip
     stored = counted(ingested)
     assert {k: v for k, v in rows.items() if v != (0, 0)} == stored
@@ -149,7 +150,7 @@ def test_nothing_is_cut_off_at_80_columns(
     result = match()
     assert result.exit_code == 0, result.output
     assert "…" not in result.output
-    assert len(stage_rows(result.output)) == 4
+    assert len(stage_rows(result.output)) == 6
     for label in (
         "Records matched",
         "Records unmatched",

@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from recon.engine.cascade import CascadeResult
+from recon.engine.cascade import CASCADE_STAGES, CascadeResult
 from recon.engine.model import Leg, Stage
 from recon.engine.records import Records
 from recon.money import share_bps, total
@@ -99,11 +99,10 @@ class MatchSummary:
 
 def summarise(records: Records, result: CascadeResult) -> MatchSummary:
     stages = []
-    for leg in Leg:
-        for stage in Stage:
-            groups = [g for g in result.groups if g.leg is leg and g.stage is stage]
-            keys = {m.natural_key for g in groups for m in g.members}
-            stages.append(StageCount(leg, stage, len(groups), len(keys)))
+    for leg, stage in CASCADE_STAGES:
+        groups = [g for g in result.groups if g.leg is leg and g.stage is stage]
+        keys = {m.natural_key for g in groups for m in g.members}
+        stages.append(StageCount(leg, stage, len(groups), len(keys)))
 
     matched = {m.natural_key for g in result.groups for m in g.members}
     every = [r.natural_key for r in records.ledger]

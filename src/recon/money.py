@@ -260,6 +260,48 @@ def gap_outside(value_minor: int, low_minor: int, high_minor: int) -> int:
     return 0
 
 
+# --- allocation, for grouping ---------------------------------------------------------
+
+
+def _sign(amount_minor: int) -> int:
+    return (amount_minor > 0) - (amount_minor < 0)
+
+
+def take_toward(remaining_minor: int, available_minor: int) -> int:
+    """How much of ``available_minor`` can go towards ``remaining_minor``.
+
+    Only an amount of the same sign counts, and never more than either side
+    holds: a refund fills a negative gap, never a positive one. 0 when the signs
+    differ or either side is 0.
+    """
+    if _sign(remaining_minor) != _sign(available_minor) or not remaining_minor:
+        return 0
+    return _sign(remaining_minor) * min(abs(remaining_minor), abs(available_minor))
+
+
+def fits_within(allocated_minor: int, amount_minor: int) -> bool:
+    """True when ``allocated_minor`` is part of ``amount_minor``: same sign, no larger.
+
+    0 fits in anything. Nothing but 0 fits in 0.
+    """
+    if not allocated_minor:
+        return True
+    return _sign(allocated_minor) == _sign(amount_minor) and abs(allocated_minor) <= abs(
+        amount_minor
+    )
+
+
+def allowance(per_unit_minor: int, units: int, cap_minor: int) -> int:
+    """``per_unit_minor`` for each of ``units``, but never more than ``cap_minor``.
+
+    All three must be non-negative. Raises ``AmountError`` otherwise.
+    """
+    if per_unit_minor < 0 or units < 0 or cap_minor < 0:
+        raise AmountError(f"allowance needs non-negative inputs: {per_unit_minor}, {units}, "
+                          f"{cap_minor}")  # fmt: skip
+    return min(cap_minor, per_unit_minor * units)
+
+
 # --- shares, for match rates ----------------------------------------------------------
 
 # Basis points per per cent: a unit conversion, not a rate.

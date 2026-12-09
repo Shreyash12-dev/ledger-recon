@@ -20,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from recon.adapters.mapping import MappingError, SourceMapping, load_currencies, load_mapping
 from recon.clock import format_date, parse_date
+from recon.db.schema_version import SchemaOutOfDateError, assert_schema_current
 from recon.db.session import database_url, make_engine
 from recon.engine.summary import MatchSummary
 from recon.money import format_amount, format_percent
@@ -234,9 +235,10 @@ def match(
     except (OSError, yaml.YAMLError, MappingError, RuntimeError, SQLAlchemyError) as exc:
         _fail(str(exc))
     try:
+        assert_schema_current(engine)  # before the rule set is published, too
         rules = load_published_rules(engine, config_dir / rules_file, config_dir)
         result = run_matching(engine, day, rules)
-    except (RuleError, NothingIngestedError, RunInProgressError) as exc:
+    except (RuleError, NothingIngestedError, RunInProgressError, SchemaOutOfDateError) as exc:
         _fail(str(exc))
     except (OSError, SQLAlchemyError) as exc:
         # The driver's message, without SQLAlchemy's SQL and parameter dump.

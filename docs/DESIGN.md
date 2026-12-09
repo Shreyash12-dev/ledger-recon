@@ -649,7 +649,7 @@ create table match_group (
   id             bigserial primary key,
   fingerprint    char(64) not null unique,
   run_id         bigint not null references recon_run(id),
-  leg            text not null,            -- ledger_gateway | payout_bank
+  leg            text not null,            -- ledger_gateway | payout_bank | gateway_payout
   stage          text not null,            -- exact | tolerance | grouping
   rule_version   text not null,
   confidence     numeric(4,3) not null,

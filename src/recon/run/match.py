@@ -35,6 +35,7 @@ from recon.db.models import (
     ReconRun,
     SourceFile,
 )
+from recon.db.schema_version import assert_schema_current
 from recon.engine.cascade import CascadeResult, run_cascade
 from recon.engine.model import Evidence, Group
 from recon.engine.records import Records, record_from_fields
@@ -186,7 +187,12 @@ def _store(session: Session, run_id: int, groups: Sequence[Group], ids: dict[str
 
 
 def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRunResult:
-    """Match ``business_date`` under ``rules``, which must already be published."""
+    """Match ``business_date`` under ``rules``, which must already be published.
+
+    Raises ``SchemaOutOfDateError`` before touching anything if the database is
+    not at the migration head.
+    """
+    assert_schema_current(engine)
     header = rules.rule_set
     digest = config_hash(rules)
     with Session(engine) as session, session.begin():

@@ -21,6 +21,14 @@ from recon.db.session import database_url
 REPO = Path(__file__).resolve().parents[2]
 
 
+def alembic_config(engine: Engine) -> Config:
+    """Alembic pointed at ``engine``'s database: the only way the test schema is built."""
+    config = Config(str(REPO / "alembic.ini"))
+    rendered = engine.url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", rendered.replace("%", "%%"))
+    return config
+
+
 @pytest.fixture(scope="session")
 def migrated_engine() -> Iterator[Engine]:
     dev = make_url(database_url())  # DATABASE_URL, .env, or the default
@@ -53,10 +61,7 @@ def migrated_engine() -> Iterator[Engine]:
     with engine.begin() as connection:
         connection.execute(text("drop schema public cascade"))
         connection.execute(text("create schema public"))
-    config = Config(str(REPO / "alembic.ini"))
-    rendered = url.render_as_string(hide_password=False)
-    config.set_main_option("sqlalchemy.url", rendered.replace("%", "%%"))
-    command.upgrade(config, "head")
+    command.upgrade(alembic_config(engine), "head")
     yield engine
     engine.dispose()
 
@@ -77,3 +82,9 @@ def wipe(migrated_engine: Engine) -> Callable[[], None]:
 def db(migrated_engine: Engine) -> Engine:
     _wipe(migrated_engine)
     return migrated_engine
+
+
+@pytest.fixture
+def alembic_cfg(migrated_engine: Engine) -> Config:
+    """Alembic for the test database, for tests that move it between revisions."""
+    return alembic_config(migrated_engine)

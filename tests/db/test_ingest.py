@@ -22,6 +22,7 @@ from recon.adapters.mapping import SourceMapping, load_currencies, load_mapping
 from recon.clock import to_utc
 from recon.db.models import (
     CANONICAL_MODELS,
+    AuditEvent,
     BankLine,
     Base,
     GatewayTxn,
@@ -268,8 +269,27 @@ def test_shuffling_row_order_changes_nothing(
     after = snapshot(db)
     # A shuffled file has different bytes, so its own hash differs; all else is equal.
     for table, records in original.items():
-        if table != "source_file":
+        if table not in {"source_file", "audit_event"}:
             assert after[table] == records, table
+    # The log records the time and the file's hash; everything else in it must agree.
+    assert audit_trail(after) == audit_trail(original)
+
+
+def audit_trail(tables: dict[str, list[tuple[Any, ...]]]) -> list[tuple[Any, ...]]:
+    columns = [c.name for c in AuditEvent.__table__.columns]
+    rows = [dict(zip(columns, row, strict=True)) for row in tables["audit_event"]]
+    assert rows
+    return [
+        (
+            row["seq"],
+            row["actor"],
+            row["actor_kind"],
+            row["action"],
+            row["run_id"],
+            {k: v for k, v in row["payload"].items() if k != "sha256"},
+        )
+        for row in rows
+    ]
 
 
 # --- bad input ---------------------------------------------------------------

@@ -32,6 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from recon.audit.actions import Action, ActorKind
 from recon.breaks.detect import Severity
 from recon.breaks.lifecycle import RESOLVED, BreakState
 from recon.engine.model import CONFIDENCE_SCALE, Leg, RecordType, Role
@@ -339,3 +340,39 @@ class BreakEvidenceRow(Base):
     kind: Mapped[str] = mapped_column(Text)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- audit ----------------------------------------------------------------------------
+
+SHA256_HEX = "~ '^[0-9a-f]{64}$'"
+
+
+class AuditEvent(Base):
+    """One link in the hash chain. Append-only: a trigger and the grants refuse any change.
+
+    Write through recon.audit.events, never directly, so that the chain is
+    extended under its lock and each row carries the right hashes.
+    """
+
+    __tablename__ = "audit_event"
+    __table_args__ = (
+        Index(None, "subject"),
+        CheckConstraint(_one_of("actor_kind", [k.value for k in ActorKind]), name="actor_kind"),
+        CheckConstraint(_one_of("action", [a.value for a in Action]), name="action"),
+        CheckConstraint(f"prev_hash {SHA256_HEX}", name="prev_hash"),
+        CheckConstraint(f"hash {SHA256_HEX}", name="hash"),
+        CheckConstraint("jsonb_typeof(payload) = 'object'", name="payload"),
+    )
+
+    seq: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    actor: Mapped[str] = mapped_column(Text)
+    actor_kind: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(Text)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("recon_run.id"))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    prev_hash: Mapped[str] = mapped_column(CHAR(64))
+    hash: Mapped[str] = mapped_column(CHAR(64))

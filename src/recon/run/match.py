@@ -13,6 +13,11 @@ Before a run commits, the allocation laws are checked against what it stored
 (``recon.run.allocation_check``); a breach rolls the run back and fails it. Its
 breaks are detected and recorded in the same transaction (``recon.run.breaks``),
 so a run that fails keeps none of them.
+
+Each transaction appends the audit events for what it changes, inside itself:
+``run_started`` with the run row, ``group_matched`` for each group it stores,
+the break events, then ``run_completed``; or ``run_failed`` with the failure.
+A no-op run changes nothing and records nothing.
 """
 
 from __future__ import annotations
@@ -29,6 +34,8 @@ from sqlalchemy import Engine, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from recon.audit.actions import ENGINE_ACTOR, Action, ActorKind, group_subject, run_subject
+from recon.audit.events import NewEvent, append, append_many
 from recon.breaks.detect import Break, detect_breaks
 from recon.clock import format_date
 from recon.db.models import (
@@ -155,10 +162,15 @@ def _stats(
     }
 
 
-def _store(session: Session, run_id: int, groups: Sequence[Group], ids: dict[str, int]) -> int:
-    """Insert groups not already stored under their fingerprint, with their members."""
+def _store(
+    session: Session, run_id: int, groups: Sequence[Group], ids: dict[str, int]
+) -> dict[str, int]:
+    """Insert groups not already stored under their fingerprint, with their members.
+
+    Returns the id of each group this call stored, by fingerprint.
+    """
     if not groups:
-        return 0
+        return {}
     table = Base.metadata.tables[MatchGroupRow.__tablename__]
     # A Result has keys(), so dict() would read it as a mapping: unpack rows instead.
     rows = (
@@ -202,7 +214,42 @@ def _store(session: Session, run_id: int, groups: Sequence[Group], ids: dict[str
         session.connection().execute(
             insert(Base.metadata.tables[MatchMemberRow.__tablename__]), members
         )
-    return len(stored)
+    return stored
+
+
+def _group_events(run_id: int, groups: Sequence[Group], stored: dict[str, int]) -> list[NewEvent]:
+    """A ``group_matched`` event for each group this run stored, in fingerprint order."""
+    return [
+        NewEvent(
+            ENGINE_ACTOR,
+            ActorKind.ENGINE,
+            Action.GROUP_MATCHED,
+            group_subject(g.fingerprint),
+            run_id,
+            {
+                "group_id": stored[g.fingerprint],
+                "fingerprint": g.fingerprint,
+                "leg": g.leg.value,
+                "stage": g.stage.value,
+                "rule_set_id": g.rule_set_id,
+                "rule_version": g.rule_version,
+                "status": g.status,
+                "confidence_permille": g.confidence_permille,
+                "residual_minor": g.residual_minor,
+                "members": [
+                    {
+                        "natural_key": m.natural_key,
+                        "record_type": m.record_type.value,
+                        "role": m.role.value,
+                        "allocated_minor": m.allocated_minor,
+                    }
+                    for m in g.members  # already in natural key, then role order
+                ],
+            },
+        )
+        for g in sorted(groups, key=lambda group: group.fingerprint)
+        if g.fingerprint in stored
+    ]
 
 
 def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRunResult:
@@ -232,6 +279,7 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
             )
         if run is not None and run.status == "running":
             raise RunInProgressError(f"run {run.id} for these files and rules is still running")
+        retry = run is not None
         if run is None:
             run = ReconRun(
                 run_key=key,
@@ -247,6 +295,23 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
             run.status, run.stats, run.finished_at = "running", None, None
         session.flush()
         run_id = run.id
+        append(
+            session,
+            ENGINE_ACTOR,
+            ActorKind.ENGINE,
+            Action.RUN_STARTED,
+            run_subject(key),
+            run_id,
+            {
+                "run_key": key,
+                "business_date": business_date,
+                "file_sha256s": sorted(hashes),
+                "rule_set_id": header.id,
+                "rule_version": header.version,
+                "config_hash": digest,
+                "retry_of_failed_run": retry,
+            },
+        )
 
     try:
         with Session(engine) as session, session.begin():
@@ -257,23 +322,40 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
             # Both allocation laws, asserted before anything commits.
             session.flush()
             assert_allocations(session, [g.fingerprint for g in result.groups], rules)
+            append_many(session, _group_events(run_id, result.groups, stored))
             detected = detect_breaks(records, result, rules)
             sync = record_breaks(session, run_id, detected)
+            stats = _stats(result, summary, len(stored), detected, sync)
             session.execute(
                 update(ReconRun)
                 .where(ReconRun.id == run_id)
-                .values(
-                    status="complete",
-                    stats=_stats(result, summary, stored, detected, sync),
-                    finished_at=func.now(),
-                )
+                .values(status="complete", stats=stats, finished_at=func.now())
             )
-    except BaseException:
+            append(
+                session,
+                ENGINE_ACTOR,
+                ActorKind.ENGINE,
+                Action.RUN_COMPLETED,
+                run_subject(key),
+                run_id,
+                # The run's figures; the evidence is recorded per break.
+                {name: value for name, value in stats.items() if name != "evidence"},
+            )
+    except BaseException as exc:
         with Session(engine) as session, session.begin():
             session.execute(
                 update(ReconRun)
                 .where(ReconRun.id == run_id)
                 .values(status="failed", finished_at=func.now())
+            )
+            append(
+                session,
+                ENGINE_ACTOR,
+                ActorKind.ENGINE,
+                Action.RUN_FAILED,
+                run_subject(key),
+                run_id,
+                {"error": type(exc).__name__},
             )
         raise
     return MatchRunResult(

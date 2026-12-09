@@ -15,13 +15,14 @@ import yaml
 from rich import box
 from rich.console import Console
 from rich.table import Table
-from sqlalchemy import Engine, make_url
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from recon.adapters.mapping import MappingError, SourceMapping, load_currencies, load_mapping
+from recon.audit.verify import run_verifier
 from recon.clock import format_date, parse_date
 from recon.db.schema_version import SchemaOutOfDateError, assert_schema_current
-from recon.db.session import database_url, make_engine
+from recon.db.session import make_engine
 from recon.engine.summary import MatchSummary
 from recon.money import format_amount, format_percent
 from recon.rules.loader import RuleError
@@ -31,7 +32,7 @@ from recon.run.rules import load_published_rules
 
 # The driver otherwise waits over two minutes for a database that is not running.
 # A connect_timeout in DATABASE_URL takes precedence.
-CONNECT_TIMEOUT_SECONDS = "10"
+CONNECT_TIMEOUT_SECONDS = 10
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -59,10 +60,7 @@ def _load_sources(config_dir: Path) -> list[tuple[str, SourceMapping]]:
 
 
 def _engine() -> Engine:
-    url = make_url(database_url())
-    if "connect_timeout" not in url.query:
-        url = url.update_query_dict({"connect_timeout": CONNECT_TIMEOUT_SECONDS})
-    return make_engine(url.render_as_string(hide_password=False))
+    return make_engine(connect_timeout=CONNECT_TIMEOUT_SECONDS)
 
 
 def _summary(day: date, results: Sequence[tuple[str, IngestResult]]) -> Table:
@@ -250,6 +248,19 @@ def match(
     console.print(_stage_table(day, result.summary))
     console.print(_totals_table(result.summary, scales))
     typer.echo(result.message)
+
+
+@app.command("verify-audit")
+def verify_audit() -> None:
+    """Walk the audit chain from the genesis event and recompute every hash.
+
+    Prints how many events verified. At the first event that fails, prints its
+    sequence number and what was expected against what was found. Exits 0 if the
+    chain is intact, 1 if it is broken, and 2 if it could not be checked.
+    """
+    status = run_verifier()
+    if status:
+        raise typer.Exit(status)
 
 
 if __name__ == "__main__":

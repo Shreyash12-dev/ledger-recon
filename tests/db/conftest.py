@@ -3,6 +3,10 @@
 The tests run against a separate database, TEST_DATABASE_URL or DATABASE_URL with
 ``_test`` appended, which they create, wipe and migrate. The development database
 is never touched.
+
+``db`` connects the way the application does, as the unprivileged application
+role, so a missing grant fails a test. ``owner`` is the login the migrations run
+as, for the few tests that need a superuser.
 """
 
 import os
@@ -16,7 +20,7 @@ from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
 
 from recon.db.models import Base
-from recon.db.session import database_url
+from recon.db.session import database_url, make_engine
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -69,7 +73,17 @@ def migrated_engine() -> Iterator[Engine]:
 def _wipe(engine: Engine) -> None:
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     with engine.begin() as connection:
+        # audit_event refuses truncate by trigger; only a superuser can switch that off.
+        connection.execute(text("set local session_replication_role = replica"))
         connection.execute(text(f"truncate {tables} restart identity cascade"))
+
+
+@pytest.fixture(scope="session")
+def app_engine(migrated_engine: Engine) -> Iterator[Engine]:
+    """The test database as the application sees it: the application role."""
+    engine = make_engine(migrated_engine.url.render_as_string(hide_password=False))
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture
@@ -79,8 +93,14 @@ def wipe(migrated_engine: Engine) -> Callable[[], None]:
 
 
 @pytest.fixture
-def db(migrated_engine: Engine) -> Engine:
+def db(migrated_engine: Engine, app_engine: Engine) -> Engine:
     _wipe(migrated_engine)
+    return app_engine
+
+
+@pytest.fixture
+def owner(db: Engine, migrated_engine: Engine) -> Engine:
+    """The emptied test database as its owner, a superuser."""
     return migrated_engine
 
 

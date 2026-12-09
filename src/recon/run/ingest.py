@@ -1,6 +1,9 @@
 """Ingest one source file: hash, record, parse, quarantine, upsert.
 
 The whole file is one transaction, so a crash leaves nothing half-ingested.
+Every ingest that changes anything, a failed one included, appends a
+``file_ingested`` audit event in that same transaction. A repeat of a file
+already ingested changes nothing and records nothing.
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from recon.adapters.csv_source import BadRecord, CsvError, Record, read_csv
 from recon.adapters.mapping import SourceMapping
+from recon.audit.actions import ENGINE_ACTOR, Action, ActorKind, file_subject
+from recon.audit.events import append
 from recon.canonical.normalize import CanonicalRow, RowError, normalise
 from recon.canonical.upsert import upsert
 from recon.db.models import CANONICAL_MODELS, QuarantinedRow, SourceFile
@@ -75,37 +80,72 @@ def ingest_file(
         record.status = Outcome.FAILED
         session.flush()
         session.execute(delete(QuarantinedRow).where(QuarantinedRow.file_id == record.id))
-
-        try:
-            content = read_csv(data)
-        except CsvError as exc:
-            return IngestResult(Outcome.FAILED, record.id, f"{path.name}: {exc}")
-        record.row_count = len(content.records) + len(content.bad)
-
-        missing = [name for name in mapping.required_columns() if name not in content.header]
-        if missing:
-            return IngestResult(
-                Outcome.FAILED,
-                record.id,
-                f"{path.name}: missing required column(s): {', '.join(missing)}",
-            )
-
-        rows, bad = _canonicalise(content.records, mapping, currencies)
-        bad = sorted([*content.bad, *bad], key=lambda item: item.line_no)
-        counts = upsert(session, CANONICAL_MODELS[mapping.source_type], rows, record.id)
-        session.add_all(
-            QuarantinedRow(file_id=record.id, line_no=b.line_no, raw=b.raw, reason=b.reason)
-            for b in bad
+        result = _parse_and_upsert(session, record, data, path, mapping, currencies)
+        session.flush()
+        append(
+            session,
+            ENGINE_ACTOR,
+            ActorKind.ENGINE,
+            Action.FILE_INGESTED,
+            file_subject(record.source_type, record.sha256),
+            None,
+            {
+                "file_id": record.id,
+                "source_type": record.source_type,
+                "source_system": record.source_system,
+                "sha256": record.sha256,
+                "filename": record.filename,
+                "byte_size": record.byte_size,
+                "business_date": record.business_date,
+                "row_count": record.row_count,
+                "status": record.status,
+                "inserted": result.inserted,
+                "updated": result.updated,
+                "quarantined": result.quarantined,
+            },
         )
-        record.status = Outcome.PARTIAL if bad else Outcome.PARSED
+        return result
+
+
+def _parse_and_upsert(  # noqa: PLR0913, PLR0917 -- ingest_file's own inputs, passed through
+    session: Session,
+    record: SourceFile,
+    data: bytes,
+    path: Path,
+    mapping: SourceMapping,
+    currencies: Mapping[str, int],
+) -> IngestResult:
+    """Parse ``data`` into canonical records and quarantine, updating ``record`` as it goes."""
+    try:
+        content = read_csv(data)
+    except CsvError as exc:
+        return IngestResult(Outcome.FAILED, record.id, f"{path.name}: {exc}")
+    record.row_count = len(content.records) + len(content.bad)
+
+    missing = [name for name in mapping.required_columns() if name not in content.header]
+    if missing:
         return IngestResult(
-            Outcome(record.status),
+            Outcome.FAILED,
             record.id,
-            f"{path.name}: {counts.inserted} new, {counts.updated} updated, {len(bad)} quarantined",
-            inserted=counts.inserted,
-            updated=counts.updated,
-            quarantined=len(bad),
+            f"{path.name}: missing required column(s): {', '.join(missing)}",
         )
+
+    rows, bad = _canonicalise(content.records, mapping, currencies)
+    bad = sorted([*content.bad, *bad], key=lambda item: item.line_no)
+    counts = upsert(session, CANONICAL_MODELS[mapping.source_type], rows, record.id)
+    session.add_all(
+        QuarantinedRow(file_id=record.id, line_no=b.line_no, raw=b.raw, reason=b.reason)
+        for b in bad
+    )
+    record.status = Outcome.PARTIAL if bad else Outcome.PARSED
+    return IngestResult(
+        Outcome(record.status),
+        record.id,
+        f"{path.name}: {counts.inserted} new, {counts.updated} updated, {len(bad)} quarantined",
+        inserted=counts.inserted,
+        updated=counts.updated,
+        quarantined=len(bad),
+    )
 
 
 def _canonicalise(

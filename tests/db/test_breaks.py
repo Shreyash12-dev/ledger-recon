@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
 from recon.adapters.mapping import load_currencies, load_mapping
+from recon.audit.actions import ENGINE_ACTOR, ActorKind
 from recon.breaks.detect import detect_breaks
 from recon.breaks.lifecycle import BreakState, IllegalTransitionError
 from recon.db.models import BreakEvidenceRow, BreakItem, ReconRun
@@ -73,6 +74,11 @@ def replay_rules(version: str) -> RuleSet:
     """The same rules under another version: a distinct run over the same files."""
     header = RULES.rule_set.model_copy(update={"version": version})
     return RULES.model_copy(update={"rule_set": header})
+
+
+def move(session: Session, break_id: int, target: BreakState) -> BreakState:
+    """A move made by the engine; the audit tests cover who is recorded as moving it."""
+    return move_break(session, break_id, target, actor=ENGINE_ACTOR, actor_kind=ActorKind.ENGINE)
 
 
 def all_breaks(engine: Engine) -> list[BreakItem]:
@@ -206,7 +212,7 @@ def test_a_resolved_break_whose_subject_reappears_gets_a_new_break_not_a_reopen(
     before = all_breaks(ingested)
     target = before[0]
     with Session(ingested) as session, session.begin():
-        move_break(session, target.id, BreakState.AUTO_RESOLVED)
+        move(session, target.id, BreakState.AUTO_RESOLVED)
 
     replay = publish_rules(ingested, replay_rules("2026.12.99"))
     second = run_matching(ingested, DAY, replay)
@@ -240,7 +246,7 @@ def test_a_later_run_sees_the_new_break_and_does_not_open_a_third(ingested: Engi
     run_matching(ingested, DAY, RULES)
     target = all_breaks(ingested)[0]
     with Session(ingested) as session, session.begin():
-        move_break(session, target.id, BreakState.AUTO_RESOLVED)
+        move(session, target.id, BreakState.AUTO_RESOLVED)
     run_matching(ingested, DAY, publish_rules(ingested, replay_rules("2026.12.98")))
     count = len(all_breaks(ingested))
 
@@ -271,11 +277,11 @@ def test_a_break_moves_along_the_table_and_resolution_is_timestamped(ingested: E
     break_id = one_break(ingested)
     for target in (BreakState.TRIAGED, BreakState.PROPOSED, BreakState.AWAITING_APPROVAL):
         with Session(ingested) as session, session.begin():
-            assert move_break(session, break_id, target) is target
+            assert move(session, break_id, target) is target
         assert state_of(ingested, break_id) == (target.value, None)
     for target in (BreakState.APPROVED, BreakState.POSTED):
         with Session(ingested) as session, session.begin():
-            move_break(session, break_id, target)
+            move(session, break_id, target)
     state, resolved_at = state_of(ingested, break_id)
     assert state == BreakState.POSTED.value
     assert resolved_at is not None
@@ -284,24 +290,24 @@ def test_a_break_moves_along_the_table_and_resolution_is_timestamped(ingested: E
 def test_a_move_outside_the_table_raises_and_changes_nothing(ingested: Engine) -> None:
     break_id = one_break(ingested)
     with pytest.raises(IllegalTransitionError), Session(ingested) as session, session.begin():
-        move_break(session, break_id, BreakState.POSTED)  # open cannot jump to posted
+        move(session, break_id, BreakState.POSTED)  # open cannot jump to posted
     assert state_of(ingested, break_id) == (BreakState.OPEN.value, None)
 
 
 def test_nothing_leaves_a_resolved_break(ingested: Engine) -> None:
     break_id = one_break(ingested)
     with Session(ingested) as session, session.begin():
-        move_break(session, break_id, BreakState.AUTO_RESOLVED)
+        move(session, break_id, BreakState.AUTO_RESOLVED)
     resolved = state_of(ingested, break_id)
     for target in BreakState:
         with pytest.raises(IllegalTransitionError), Session(ingested) as session, session.begin():
-            move_break(session, break_id, target)
+            move(session, break_id, target)
     assert state_of(ingested, break_id) == resolved
 
 
 def test_moving_a_break_that_does_not_exist_is_an_error(ingested: Engine) -> None:
     with pytest.raises(LookupError, match="999999"), Session(ingested) as session, session.begin():
-        move_break(session, 999_999, BreakState.TRIAGED)
+        move(session, 999_999, BreakState.TRIAGED)
 
 
 # --- what the schema itself guarantees ------------------------------------------------------

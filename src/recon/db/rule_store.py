@@ -8,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from recon.audit.actions import ENGINE_ACTOR, Action, ActorKind, rule_set_subject
+from recon.audit.events import append
 from recon.db.models import RuleSetRecord
 
 
@@ -20,13 +22,24 @@ class DbRuleSetStore:
     ) -> str:
         # Insert first, then read: two processes publishing at once both end up
         # comparing against whichever row won.
-        self._session.execute(
+        inserted = self._session.execute(
             insert(RuleSetRecord)
             .values(
                 id=rule_set_id, version=version, config_hash=config_hash, resolved=dict(resolved)
             )
             .on_conflict_do_nothing()
-        )
+            .returning(RuleSetRecord.id)
+        ).first()
+        if inserted is not None:  # only the publish that stored the version records it
+            append(
+                self._session,
+                ENGINE_ACTOR,
+                ActorKind.ENGINE,
+                Action.RULE_SET_PUBLISHED,
+                rule_set_subject(rule_set_id, version),
+                None,
+                {"rule_set_id": rule_set_id, "version": version, "config_hash": config_hash},
+            )
         return self._session.scalars(
             select(RuleSetRecord.config_hash).where(
                 RuleSetRecord.id == rule_set_id, RuleSetRecord.version == version

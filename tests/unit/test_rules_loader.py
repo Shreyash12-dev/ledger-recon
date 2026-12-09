@@ -57,7 +57,7 @@ def replace_text(path: Path, old: str, new: str) -> None:
 
 def test_the_committed_rule_set_loads(config_dir: Path) -> None:
     rules = load(config_dir)
-    assert (rules.rule_set.id, rules.rule_set.version) == ("razorpay-domestic", "2026.12.01")
+    assert (rules.rule_set.id, rules.rule_set.version) == ("razorpay-domestic", "2026.12.02")
     assert rules.fees[0].tax.base is TaxBase.FEE
     assert date(2026, 1, 26) in rules.holidays
 
@@ -88,6 +88,10 @@ def _drop(document: dict[str, Any], path: str) -> None:
         (lambda d: _drop(d, "fees.0.tax.base"), "fees[0].tax.base"),
         (lambda d: _set(d, "fees.0.tax.base", "net"), "fees[0].tax.base"),
         (lambda d: _drop(d, "chargeback.tax.base"), "chargeback.tax.base"),
+        (lambda d: _drop(d, "bank_charge.max_abs_minor"), "bank_charge.max_abs_minor"),
+        (lambda d: _set(d, "bank_charge.max_abs_minor", 0), "bank_charge.max_abs_minor"),
+        (lambda d: _drop(d, "fx.rounding"), "fx.rounding"),
+        (lambda d: _set(d, "fx.rounding", "nearest"), "fx.rounding"),
         (lambda d: _set(d, "fees.1.rate_bps", 3.5), "fees[1].rate_bps"),
         (lambda d: _set(d, "fees.1.rate_bps", "350"), "fees[1].rate_bps"),
         (lambda d: _set(d, "fees.1.rate_bps", True), "fees[1].rate_bps"),
@@ -277,7 +281,7 @@ def test_publishing_twice_is_fine_and_an_edit_in_place_is_refused(config_dir: Pa
         publish(load(config_dir), store)
     assert first in str(refused.value)
     assert changed in str(refused.value)
-    assert "razorpay-domestic@2026.12.01" in str(refused.value)
+    assert "razorpay-domestic@2026.12.02" in str(refused.value)
 
-    edit(config_dir, lambda d: _set(d, "rule_set.version", "2026.12.02"))
+    edit(config_dir, lambda d: _set(d, "rule_set.version", "2026.12.03"))
     publish(load(config_dir), store)  # a new version is the way to change a rule

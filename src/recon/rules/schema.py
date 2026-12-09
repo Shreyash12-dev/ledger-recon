@@ -45,7 +45,11 @@ class LagCalendar(StrEnum):
 
 
 class Cause(StrEnum):
-    """The break taxonomy of DESIGN.md."""
+    """The break taxonomy of DESIGN.md, and UNCLASSIFIED for a break that matches none of it.
+
+    UNCLASSIFIED is a valid and expected outcome of classification, not a failure:
+    the engine does not guess a cause its arithmetic cannot support.
+    """
 
     FEE = "FEE"
     FEE_TAX = "FEE_TAX"
@@ -58,6 +62,7 @@ class Cause(StrEnum):
     DUPLICATE = "DUPLICATE"
     BANK_CHARGE = "BANK_CHARGE"
     UNIDENTIFIED = "UNIDENTIFIED"
+    UNCLASSIFIED = "UNCLASSIFIED"
 
 
 class _Strict(BaseModel):
@@ -180,6 +185,13 @@ class Fx(_Strict):
     rate_source: Literal["gateway_report"]
     book_rate_field: Name
     rate_tolerance_bps: NonNegative
+    rounding: RoundMode  # how card-currency units times a rate become settlement minor units
+
+
+class BankCharge(_Strict):
+    """What counts as a bank charge: a small debit on the statement with no counterpart."""
+
+    max_abs_minor: Positive
 
 
 class AutoResolve(_Strict):
@@ -220,6 +232,7 @@ class RuleFile(_Strict):
     rule_set: RuleSetHeader
     fees: Annotated[tuple[FeeRule, ...], Field(min_length=1)]
     chargeback: Chargeback
+    bank_charge: BankCharge
     settlement: SettlementRules
     tolerances: Tolerances
     fx: Fx

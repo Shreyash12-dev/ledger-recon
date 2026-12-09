@@ -47,3 +47,20 @@ def test_weekends_and_holidays_are_skipped() -> None:
 def test_a_calendar_lag_counts_every_day() -> None:
     rules = with_calendar(RULES, LagCalendar.CALENDAR)
     assert credit_date(utc(4, 6, 30), rules) == date(2026, 12, 6)
+
+
+# --- how long a credit may take to arrive -----------------------------------------------
+
+
+def test_a_credit_due_on_a_day_may_arrive_lag_business_days_later() -> None:
+    from recon.rules.settlement import credit_deadline  # noqa: PLC0415
+
+    assert credit_deadline(date(2026, 12, 3), RULES) == date(2026, 12, 7)  # Thu to Mon
+    assert credit_deadline(date(2026, 12, 23), RULES) == date(2026, 12, 28)  # over Christmas
+
+
+def test_a_calendar_lag_counts_every_day_for_a_deadline_too() -> None:
+    from recon.rules.settlement import credit_deadline  # noqa: PLC0415
+
+    rules = with_calendar(RULES, LagCalendar.CALENDAR)
+    assert credit_deadline(date(2026, 12, 3), rules) == date(2026, 12, 5)

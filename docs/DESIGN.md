@@ -108,6 +108,8 @@ An order is captured by the gateway, the gateway nets its fee and tax, it batche
 | `BANK_CHARGE` | Transfer or instrument charge on the credit | small debit on the bank side with no gateway counterpart | book bank charge |
 | `UNIDENTIFIED` | A bank credit with no gateway or ledger origin | an unmatched bank line after all stages | escalate |
 
+A break that matches none of these signatures carries the cause `UNCLASSIFIED`. That is a valid and expected outcome, not a failure: the classifier tries the signatures from the most specific to the loosest, keeps every one it ruled out with the reason, and never guesses a cause its arithmetic cannot support.
+
 ### Worked numbers
 
 These are the cases to put in the golden fixtures, because each one breaks a different naive assumption.
@@ -285,6 +287,10 @@ fx:
   rate_source: gateway_report
   book_rate_field: ledger.booked_rate
   rate_tolerance_bps: 25
+  rounding: half_up             # how units times a rate become settlement minor units
+
+bank_charge:
+  max_abs_minor: 5000           # BANK_CHARGE is a debit this small; larger is UNIDENTIFIED
 
 policy:
   auto_resolve:
@@ -676,8 +682,8 @@ The allocation invariant is the one worth enforcing hard: for any record, the su
 ```sql
 create table break_item (
   id                bigserial primary key,
-  fingerprint       char(64) not null unique,
-  cause             text not null,
+  fingerprint       char(64) not null,      -- unique among live breaks only, see below
+  cause             text not null,          -- the eleven causes, or UNCLASSIFIED
   classified_by     text not null,          -- rules | model | human
   severity          text not null,          -- low | medium | high
   amount_minor      bigint not null,
@@ -692,6 +698,12 @@ create table break_item (
   resolved_at       timestamptz
 );
 create index on break_item (state, cause);
+
+-- A resolved break is never reopened. If its subject reappears, a new break is
+-- opened with supersedes pointing at the resolved one, and it carries the same
+-- fingerprint. So the fingerprint is unique among live breaks, not outright.
+create unique index uq_break_item_live_fingerprint on break_item (fingerprint)
+  where state not in ('posted', 'auto_resolved', 'written_off');
 
 create table break_evidence (
   id         bigserial primary key,

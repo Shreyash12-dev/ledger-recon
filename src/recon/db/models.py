@@ -27,12 +27,16 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from recon.breaks.detect import Severity
+from recon.breaks.lifecycle import RESOLVED, BreakState
 from recon.engine.model import CONFIDENCE_SCALE, Leg, RecordType, Role
 from recon.money import format_amount, parse_amount
+from recon.rules.schema import Cause
 
 # Postgres' own default names, so the migration and the models agree.
 NAMING = {
@@ -276,3 +280,62 @@ class MatchMemberRow(Base):
     natural_key: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
     allocated_minor: Mapped[int] = mapped_column(BigInteger)
+
+
+# --- breaks ---------------------------------------------------------------------------
+
+# A break is live until it is resolved. Only live breaks are unique by fingerprint: a
+# resolved break is never reopened, so a subject that comes back gets a new break that
+# supersedes the old one and shares its fingerprint.
+LIVE = "state not in (" + ", ".join(repr(s.value) for s in sorted(RESOLVED)) + ")"
+
+
+class BreakItem(Base):
+    __tablename__ = "break_item"
+    __table_args__ = (
+        Index(None, "state", "cause"),
+        Index(
+            "uq_break_item_live_fingerprint",
+            "fingerprint",
+            unique=True,
+            postgresql_where=text(LIVE),
+        ),
+        CheckConstraint(_one_of("cause", [c.value for c in Cause]), name="cause"),
+        CheckConstraint(
+            _one_of("classified_by", ["rules", "model", "human"]), name="classified_by"
+        ),
+        CheckConstraint(_one_of("severity", [s.value for s in Severity]), name="severity"),
+        CheckConstraint(_one_of("state", [s.value for s in BreakState]), name="state"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    cause: Mapped[str] = mapped_column(Text)
+    classified_by: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(Text)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(CHAR(3))
+    state: Mapped[str] = mapped_column(Text)
+    opened_run_id: Mapped[int] = mapped_column(ForeignKey("recon_run.id"))
+    last_seen_run_id: Mapped[int] = mapped_column(ForeignKey("recon_run.id"))
+    supersedes: Mapped[int | None] = mapped_column(ForeignKey("break_item.id"))
+    assignee: Mapped[str | None] = mapped_column(Text)
+    resolution_action: Mapped[str | None] = mapped_column(Text)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BreakEvidenceRow(Base):
+    __tablename__ = "break_evidence"
+    __table_args__ = (
+        UniqueConstraint("break_id", "run_id", "kind"),
+        Index(None, "break_id"),
+        CheckConstraint(_one_of("kind", ["evidence", "classification"]), name="kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    break_id: Mapped[int] = mapped_column(ForeignKey("break_item.id"))
+    run_id: Mapped[int] = mapped_column(ForeignKey("recon_run.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

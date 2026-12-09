@@ -106,11 +106,19 @@ def add_seconds(moment: datetime, n: int) -> datetime:
     return (moment.astimezone(UTC) + shift).astimezone(moment.tzinfo)
 
 
-def local_date(instant: datetime, tz_name: str) -> date:
-    """The calendar date ``instant`` falls on in ``tz_name``. A naive datetime raises."""
+def to_local(instant: datetime, tz_name: str) -> datetime:
+    """``instant`` on the wall clock of ``tz_name``: the same moment, written in that zone.
+
+    A naive datetime raises: a UTC instant is needed.
+    """
     if instant.tzinfo is None:
         raise ValueError(f"naive datetime {instant!r}: a UTC instant is needed")
-    return instant.astimezone(_zone(tz_name)).date()
+    return instant.astimezone(_zone(tz_name))
+
+
+def local_date(instant: datetime, tz_name: str) -> date:
+    """The calendar date ``instant`` falls on in ``tz_name``. A naive datetime raises."""
+    return to_local(instant, tz_name).date()
 
 
 def days_apart(first: date, second: date) -> int:

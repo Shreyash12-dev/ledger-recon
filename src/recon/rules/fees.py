@@ -17,6 +17,16 @@ class SettlementError(ValueError):
 
 
 @dataclass(frozen=True)
+class ChargebackCharge:
+    """What a chargeback debits on top of the reversed capture. Amounts are minor units."""
+
+    fee: int  # the fixed chargeback fee
+    tax: int
+    tax_bps_used: int
+    tax_base: TaxBase
+
+
+@dataclass(frozen=True)
 class Settlement:
     """An expected settlement, broken into its parts. Amounts are minor units."""
 
@@ -63,4 +73,24 @@ def expected_settlement(
         tax_bps_used=rule.tax.rate_bps,
         tax_base=rule.tax.base,
         rounding_mode=mode,
+    )
+
+
+def expected_chargeback(original_gross_minor: int, rules: RuleSet) -> ChargebackCharge:
+    """The fixed fee and the tax on it that a chargeback of ``original_gross_minor`` carries.
+
+    The tax is on the fee or on the reversed capture, as ``chargeback.tax.base``
+    says. The debit is then the capture plus both. Raises ``ValueError`` unless
+    ``original_gross_minor`` is positive: a chargeback reverses a capture.
+    """
+    if original_gross_minor <= 0:
+        raise ValueError(f"a chargeback reverses a positive capture, got {original_gross_minor}")
+    charge = rules.chargeback
+    fee = charge.fixed_fee_minor
+    taxed = fee if charge.tax.base is TaxBase.FEE else original_gross_minor
+    tax = apply_bps_to_unit(
+        taxed, charge.tax.rate_bps, charge.rounding.mode, charge.rounding.unit_minor
+    )
+    return ChargebackCharge(
+        fee=fee, tax=tax, tax_bps_used=charge.tax.rate_bps, tax_base=charge.tax.base
     )

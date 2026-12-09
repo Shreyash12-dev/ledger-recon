@@ -35,3 +35,21 @@ def test_local_date_refuses_an_unknown_zone() -> None:
 )
 def test_days_apart_is_an_absolute_count(a: date, b: date, expected: int) -> None:
     assert days_apart(a, b) == expected
+
+
+def test_to_local_is_the_same_instant_on_the_zones_wall_clock() -> None:
+    from recon.clock import to_local  # noqa: PLC0415
+
+    instant = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
+    local = to_local(instant, "Asia/Kolkata")
+    assert (local.hour, local.minute, local.day) == (23, 30, 1)
+    assert local == instant  # one instant, written in another zone
+
+
+def test_to_local_refuses_what_local_date_refuses() -> None:
+    from recon.clock import to_local  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="naive"):
+        to_local(datetime(2026, 12, 1, 12, 0), "Asia/Kolkata")
+    with pytest.raises(ValueError, match="unknown time zone"):
+        to_local(datetime(2026, 12, 1, tzinfo=UTC), "Mars/Olympus")

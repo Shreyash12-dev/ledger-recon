@@ -24,6 +24,7 @@ class LedgerRecord:
     booked_rate_bps: int | None = None  # FX rows: settlement units per card unit, x10,000
     instrument: str | None = None
     scope: str | None = None
+    order_ref: str | None = None  # the order this row books, shared with its gateway line
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class GatewayRecord:
     scope: str | None = None
     conv_rate_bps: int | None = None
     payout_ref: str | None = None
+    order_ref: str | None = None
 
 
 @dataclass(frozen=True)

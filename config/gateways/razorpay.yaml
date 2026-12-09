@@ -1,8 +1,11 @@
 # Rule set for the domestic Razorpay profile. Immutable once a run has used it:
 # publish a new version rather than editing this one in place.
+#
+# 2026.12.02: adds bank_charge.max_abs_minor and fx.rounding, which break
+# classification needs. 2026.12.01 lacked both.
 rule_set:
   id: razorpay-domestic
-  version: "2026.12.01"
+  version: "2026.12.02"
   currency: INR
   minor_unit_scale: 100
 
@@ -34,6 +37,11 @@ chargeback:
   tax: { rate_bps: 1800, base: fee }
   rounding: { mode: half_up, unit_minor: 1, applied_at: per_transaction }
 
+# Also not in the DESIGN.md example. BANK_CHARGE is "a small debit with no gateway
+# counterpart", and small has to be stated: a debit above this is UNIDENTIFIED.
+bank_charge:
+  max_abs_minor: 5000 # 50.00
+
 settlement:
   cutoff_local: "23:00"
   timezone: Asia/Kolkata
@@ -58,6 +66,7 @@ fx:
   rate_source: gateway_report
   book_rate_field: ledger.booked_rate
   rate_tolerance_bps: 25
+  rounding: half_up # card-currency units times a rate, rounded to settlement minor units
 
 policy:
   auto_resolve:

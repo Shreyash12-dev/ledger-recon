@@ -26,6 +26,8 @@ from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
+from recon.breaks.detect import Severity
+from recon.breaks.lifecycle import BreakState
 from recon.cli import app
 from recon.db.models import Base, ReconRun
 from recon.db.schema_version import (
@@ -36,6 +38,7 @@ from recon.db.schema_version import (
 )
 from recon.engine.model import Leg, RecordType, Role, Stage
 from recon.rules.loader import load_rule_set
+from recon.rules.schema import Cause
 from recon.run.match import run_matching
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -101,6 +104,9 @@ def check_constraint(engine: Engine, table: str, column: str) -> str:
         ("match_group", "stage", Stage),
         ("match_member", "record_type", RecordType),
         ("match_member", "role", Role),
+        ("break_item", "cause", Cause),
+        ("break_item", "state", BreakState),
+        ("break_item", "severity", Severity),
     ],
 )
 def test_every_value_the_engine_writes_is_allowed_by_the_migrated_schema(

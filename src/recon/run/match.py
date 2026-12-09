@@ -10,13 +10,16 @@ previous run already stored is not stored twice: it stays with the run that
 first found it.
 
 Before a run commits, the allocation laws are checked against what it stored
-(``recon.run.allocation_check``); a breach rolls the run back and fails it.
+(``recon.run.allocation_check``); a breach rolls the run back and fails it. Its
+breaks are detected and recorded in the same transaction (``recon.run.breaks``),
+so a run that fails keeps none of them.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -26,6 +29,7 @@ from sqlalchemy import Engine, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from recon.breaks.detect import Break, detect_breaks
 from recon.clock import format_date
 from recon.db.models import (
     CANONICAL_MODELS,
@@ -43,6 +47,7 @@ from recon.engine.summary import MatchSummary, summarise
 from recon.rules.loader import config_hash
 from recon.rules.schema import RuleSet
 from recon.run.allocation_check import assert_allocations
+from recon.run.breaks import BreakSync, record_breaks
 
 # Files a run reads: anything ingested for the date that did not fail outright.
 USABLE_FILES = ("parsed", "partial")
@@ -63,6 +68,7 @@ class MatchRunResult:
     groups: int
     message: str
     summary: MatchSummary
+    breaks: int = 0  # breaks this run's records leave open, whether or not it opened them
 
 
 def run_key(
@@ -126,11 +132,24 @@ def _evidence_json(item: Evidence) -> dict[str, object]:
     }
 
 
-def _stats(result: CascadeResult, summary: MatchSummary, stored: int) -> dict[str, object]:
+def _stats(
+    result: CascadeResult,
+    summary: MatchSummary,
+    stored: int,
+    detected: Sequence[Break],
+    sync: BreakSync,
+) -> dict[str, object]:
     return {
         "groups": len(result.groups),
         "groups_stored": stored,
         "summary": summary.to_json(),
+        "breaks": {
+            "detected": sync.detected,
+            "opened": sync.opened,
+            "seen": sync.seen,
+            "superseded": sync.superseded,
+            "by_cause": dict(sorted(Counter(b.cause.value for b in detected).items())),
+        },
         # Kept here until the break tables exist (phase 6).
         "evidence": [_evidence_json(e) for e in result.evidence],
     }
@@ -209,6 +228,7 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
                 groups=int(stats["groups"]),
                 message=f"no-op: run {run.id} already matched these files under these rules",
                 summary=MatchSummary.from_json(stats["summary"]),
+                breaks=int(stats.get("breaks", {}).get("detected", 0)),  # absent before phase 6
             )
         if run is not None and run.status == "running":
             raise RunInProgressError(f"run {run.id} for these files and rules is still running")
@@ -237,12 +257,14 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
             # Both allocation laws, asserted before anything commits.
             session.flush()
             assert_allocations(session, [g.fingerprint for g in result.groups], rules)
+            detected = detect_breaks(records, result, rules)
+            sync = record_breaks(session, run_id, detected)
             session.execute(
                 update(ReconRun)
                 .where(ReconRun.id == run_id)
                 .values(
                     status="complete",
-                    stats=_stats(result, summary, stored),
+                    stats=_stats(result, summary, stored, detected, sync),
                     finished_at=func.now(),
                 )
             )
@@ -258,6 +280,10 @@ def run_matching(engine: Engine, business_date: date, rules: RuleSet) -> MatchRu
         run_id,
         created=True,
         groups=len(result.groups),
-        message=f"run {run_id}: {len(result.groups)} groups, {len(result.unmatched)} unmatched",
+        message=(
+            f"run {run_id}: {len(result.groups)} groups, {len(result.unmatched)} unmatched, "
+            f"{sync.detected} breaks ({sync.opened} opened)"
+        ),
         summary=summary,
+        breaks=sync.detected,
     )

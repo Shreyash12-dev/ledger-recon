@@ -39,6 +39,7 @@ def ledger(  # noqa: PLR0913 -- one keyword per field a test may want to vary
     rate: int | None = None,
     instrument: str = "upi",
     scope: str = "domestic",
+    order: str | None = None,
 ) -> LedgerRecord:
     return LedgerRecord(
         natural_key=f"ledger:internal:{entry}",
@@ -50,6 +51,7 @@ def ledger(  # noqa: PLR0913 -- one keyword per field a test may want to vary
         booked_rate_bps=rate,
         instrument=instrument,
         scope=scope,
+        order_ref=order,
     )
 
 
@@ -68,6 +70,7 @@ def gateway(  # noqa: PLR0913 -- one keyword per field a test may want to vary
     scope: str = "domestic",
     rate: int | None = None,
     payout_ref: str | None = None,
+    order: str | None = None,
 ) -> GatewayRecord:
     if fee is None or tax is None:
         expected = expected_settlement(gross, instrument, scope, RULES)
@@ -88,6 +91,7 @@ def gateway(  # noqa: PLR0913 -- one keyword per field a test may want to vary
         scope=scope,
         conv_rate_bps=rate,
         payout_ref=payout_ref,
+        order_ref=order,
     )
 
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from recon.engine.legs import LEDGER_GATEWAY, PAYOUT_BANK, Keyed, LegSpec
 from recon.engine.model import Evidence, Group, Leg
 from recon.engine.model import Stage as StageName
-from recon.engine.records import BankRecord, PayoutRecord, Records
+from recon.engine.records import AnyRecord, BankRecord, PayoutRecord, Records
 from recon.engine.stage_exact import StageResult, match_exact
 from recon.engine.stage_grouping import (
     DEFAULT_LIMITS,
@@ -89,6 +89,11 @@ def run_cascade(
     groups = (*ledger_groups, *bank_groups, *grouping.groups)
     evidence = (*ledger_evidence, *bank_evidence, *grouping.evidence)
     taken = {m.natural_key for g in groups for m in g.members}
-    every = (*records.ledger, *records.gateway, *records.payouts, *records.bank)
+    every: tuple[AnyRecord, ...] = (
+        *records.ledger,
+        *records.gateway,
+        *records.payouts,
+        *records.bank,
+    )
     unmatched = frozenset(r.natural_key for r in every if r.natural_key not in taken)
     return CascadeResult(groups, evidence, unmatched)

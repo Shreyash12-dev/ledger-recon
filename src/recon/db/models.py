@@ -32,6 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from recon.agent.contract import ProposedAction
 from recon.audit.actions import Action, ActorKind
 from recon.breaks.detect import Severity
 from recon.breaks.lifecycle import RESOLVED, BreakState
@@ -340,6 +341,63 @@ class BreakEvidenceRow(Base):
     kind: Mapped[str] = mapped_column(Text)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- proposals and approvals -----------------------------------------------------------
+
+# Where a proposal came from. A model's proposal exists only once its response passed
+# every check in recon.agent.validate.
+PROPOSAL_SOURCES = ["rules", "model"]
+DECISIONS = ["approved", "rejected"]
+
+
+class Proposal(Base):
+    __tablename__ = "proposal"
+    __table_args__ = (
+        UniqueConstraint("break_id", "action", "action_params"),
+        CheckConstraint(_one_of("action", [a.value for a in ProposedAction]), name="action"),
+        CheckConstraint(_one_of("source", PROPOSAL_SOURCES), name="source"),
+        CheckConstraint("response_hash ~ '^[0-9a-f]{64}$'", name="response_hash"),
+        CheckConstraint(
+            "source <> 'model' or (model is not null and prompt_version is not null"
+            " and response_hash is not null)",
+            name="model_provenance",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    break_id: Mapped[int] = mapped_column(ForeignKey("break_item.id"))
+    action: Mapped[str] = mapped_column(Text)
+    action_params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    rationale: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+    response_hash: Mapped[str | None] = mapped_column(CHAR(64))
+    validation: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Approval(Base):
+    """A human's decision on a proposal. Nothing in the model layer writes one."""
+
+    __tablename__ = "approval"
+    __table_args__ = (
+        UniqueConstraint("break_id", "proposal_id", "actor"),
+        CheckConstraint(_one_of("decision", DECISIONS), name="decision"),
+        CheckConstraint("state_hash ~ '^[0-9a-f]{64}$'", name="state_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    break_id: Mapped[int] = mapped_column(ForeignKey("break_item.id"))
+    proposal_id: Mapped[int] = mapped_column(ForeignKey("proposal.id"))
+    actor: Mapped[str] = mapped_column(Text)
+    decision: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    state_hash: Mapped[str] = mapped_column(CHAR(64))
+    slack_channel: Mapped[str | None] = mapped_column(Text)
+    slack_message_ts: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # --- audit ----------------------------------------------------------------------------

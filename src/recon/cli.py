@@ -12,6 +12,7 @@ from typing import Annotated, NoReturn
 
 import typer
 import yaml
+from pydantic import ValidationError
 from rich import box
 from rich.console import Console
 from rich.table import Table
@@ -19,6 +20,9 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from recon.adapters.mapping import MappingError, SourceMapping, load_currencies, load_mapping
+from recon.agent.cache import CacheError, ResponseCache
+from recon.agent.config import load_agent_config, load_policy
+from recon.agent.providers import make_provider
 from recon.audit.verify import run_verifier
 from recon.clock import format_date, parse_date
 from recon.db.schema_version import SchemaOutOfDateError, assert_schema_current
@@ -29,6 +33,8 @@ from recon.rules.loader import RuleError
 from recon.run.ingest import IngestResult, Outcome, ingest_file
 from recon.run.match import NothingIngestedError, RunInProgressError, run_matching
 from recon.run.rules import load_published_rules
+from recon.run.triage import Result
+from recon.run.triage import triage as run_triage
 
 # The driver otherwise waits over two minutes for a database that is not running.
 # A connect_timeout in DATABASE_URL takes precedence.
@@ -248,6 +254,59 @@ def match(
     console.print(_stage_table(day, result.summary))
     console.print(_totals_table(result.summary, scales))
     typer.echo(result.message)
+
+
+@app.command()
+def triage(
+    rules_file: Annotated[
+        Path, typer.Option("--rules", help="Rule file, relative to --config-dir.")
+    ] = Path("gateways/razorpay.yaml"),
+    config_dir: Annotated[
+        Path, typer.Option("--config-dir", help="Where agent.yaml and policy.yaml live.")
+    ] = Path("config"),
+) -> None:
+    """Ask the model about every open break the classifier left UNCLASSIFIED.
+
+    A validated answer becomes a proposal for a human to approve; two rejected
+    answers escalate the break. A provider that cannot be reached (no API key,
+    no network) changes nothing, and the break waits for the next attempt.
+    Answers come from the response cache first, so asking again costs nothing.
+    """
+    try:
+        agent = load_agent_config(config_dir / "agent.yaml")
+        policy = load_policy(config_dir / "policy.yaml")
+        scales = load_currencies(config_dir / "currencies.yaml")
+        engine = _engine()
+    except (OSError, yaml.YAMLError, ValidationError, MappingError, SQLAlchemyError) as exc:
+        _fail(str(exc))
+    cache = ResponseCache(config_dir.parent / agent.cache_dir)
+    try:
+        assert_schema_current(engine)
+        rules = load_published_rules(engine, config_dir / rules_file, config_dir)
+        outcomes = run_triage(
+            engine,
+            provider=make_provider(agent.selected),
+            cache=cache,
+            policy=policy,
+            rules=rules,
+            scales=scales,
+        )
+    except (RuleError, SchemaOutOfDateError, CacheError) as exc:
+        _fail(str(exc))
+    except (OSError, SQLAlchemyError) as exc:
+        _fail(str(getattr(exc, "orig", None) or exc).strip())
+    finally:
+        engine.dispose()
+
+    table = _table(f"Triage with {agent.selected.model}")
+    for name in ("break", "outcome", "detail"):
+        table.add_column(name, overflow="fold")
+    for outcome in outcomes:
+        table.add_row(outcome.fingerprint[:12], outcome.result.value, outcome.detail)
+    Console().print(table)
+    typer.echo(f"{len(outcomes)} break(s) considered")
+    if any(o.result is Result.UNAVAILABLE for o in outcomes):
+        raise typer.Exit(1)
 
 
 @app.command("verify-audit")

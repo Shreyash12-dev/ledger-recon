@@ -1,0 +1,23 @@
+# Which actions may be proposed for which cause (DESIGN.md, the five guardrails).
+#
+# The agent's response validator refuses any proposed_action not listed under the
+# response's own cause, however confident the model sounds. Every cause in the
+# taxonomy, UNCLASSIFIED included, must appear here: the loader refuses a file
+# that leaves one out, so a new cause cannot be proposed for by default.
+#
+# investigate is always a safe answer: it proposes nothing but a human look.
+# No action here posts anything. A validated response becomes a proposal row,
+# and only a human approval turns a proposal into a journal entry.
+allowed_actions:
+  FEE: [post_fee_adjustment, investigate]
+  FEE_TAX: [post_fee_adjustment, investigate]
+  REFUND_PARTIAL: [record_refund, investigate]
+  CHARGEBACK: [open_dispute_entry, investigate]
+  TIMING_CUTOFF: [await_settlement, investigate]
+  TIMING_BANK: [await_settlement, investigate]
+  FX_RATE: [post_fx_adjustment, investigate]
+  ROUNDING: [auto_absorb, investigate]
+  DUPLICATE: [reverse_duplicate, investigate]
+  BANK_CHARGE: [post_bank_charge, investigate]
+  UNIDENTIFIED: [investigate]
+  UNCLASSIFIED: [manual_match, investigate]

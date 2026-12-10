@@ -26,6 +26,7 @@ from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
+from recon.agent.contract import ProposedAction
 from recon.audit.actions import Action, ActorKind
 from recon.breaks.detect import Severity
 from recon.breaks.lifecycle import BreakState
@@ -110,6 +111,7 @@ def check_constraint(engine: Engine, table: str, column: str) -> str:
         ("break_item", "severity", Severity),
         ("audit_event", "action", Action),
         ("audit_event", "actor_kind", ActorKind),
+        ("proposal", "action", ProposedAction),
     ],
 )
 def test_every_value_the_engine_writes_is_allowed_by_the_migrated_schema(

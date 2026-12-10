@@ -1,0 +1,23 @@
+# The model layer (DESIGN.md, "Where the LLM sits"). Switching provider is this
+# one line; each provider's model name is pinned here and nowhere in code.
+provider: groq # groq | ollama
+
+# Responses are cached by sha256(evidence payload + prompt version + model name),
+# one JSON file per key. Relative to the repository root. The test suite uses
+# its own checked-in fixture directory, tests/fixtures/agent_cache.
+cache_dir: var/agent_cache
+
+providers:
+  groq:
+    kind: openai_compatible
+    base_url: https://api.groq.com/openai/v1
+    model: openai/gpt-oss-120b
+    api_key_env: GROQ_API_KEY # read from the environment or .env, never from here
+    temperature: 0
+    timeout_seconds: 60
+  ollama: # the offline fallback: `ollama pull qwen2.5:7b`
+    kind: ollama
+    base_url: http://localhost:11434
+    model: qwen2.5:7b
+    temperature: 0
+    timeout_seconds: 300

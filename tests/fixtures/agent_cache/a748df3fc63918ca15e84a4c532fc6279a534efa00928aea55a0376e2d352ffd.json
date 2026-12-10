@@ -1,0 +1,9 @@
+{
+  "completion_tokens": null,
+  "key": "a748df3fc63918ca15e84a4c532fc6279a534efa00928aea55a0376e2d352ffd",
+  "model": "openai/gpt-oss-120b",
+  "origin": "hand-written fixture: a live recording from the pinned model failed validation (see README.md)",
+  "prompt_tokens": null,
+  "prompt_version": "explain-break+56bc0e6edf43/policy+44b7cfed8c6d",
+  "text": "{\n \"cause\": \"UNCLASSIFIED\",\n \"confidence_permille\": 700,\n \"explanation\": \"The tolerance stage found two gateway captures for each of two ledger rows and could not choose between them. The ledger payment refs pay_1krvfb and pay_mmlegn look cut short, but each row shares an order id with exactly one capture: ledger:internal:le_20261201_0000052 and gw:razorpay:pay_1krvfblfcn7k14 are both order_7ooh6p1mjgohly for 11929.03, and ledger:internal:le_20261201_0000344 and gw:razorpay:pay_mmlegnstiudkex are both order_xatdmgj4ysmqcm for 11934.11. The 563.16 left open is the gateway net less the ledger amounts for these rows.\",\n \"proposed_action\": \"manual_match\",\n \"action_params\": {\n  \"pairs\": [\n   {\n    \"ledger_ref\": \"ledger:internal:le_20261201_0000052\",\n    \"gateway_ref\": \"gw:razorpay:pay_1krvfblfcn7k14\"\n   },\n   {\n    \"ledger_ref\": \"ledger:internal:le_20261201_0000344\",\n    \"gateway_ref\": \"gw:razorpay:pay_mmlegnstiudkex\"\n   }\n  ]\n },\n \"evidence_refs\": [\n  \"ledger:internal:le_20261201_0000052\",\n  \"ledger:internal:le_20261201_0000344\",\n  \"gw:razorpay:pay_1krvfblfcn7k14\",\n  \"gw:razorpay:pay_mmlegnstiudkex\"\n ],\n \"uncertain_about\": \"whether the shortened payment refs were cut by the ledger export or keyed by hand\"\n}"
+}

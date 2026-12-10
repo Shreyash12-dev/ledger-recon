@@ -21,3 +21,6 @@ htmlcov/
 .vscode/
 .idea/
 data/
+
+# Runtime model-response cache (config/agent.yaml cache_dir)
+var/
